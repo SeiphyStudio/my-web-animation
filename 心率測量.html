@@ -236,6 +236,8 @@ const CFG = {
   AMP_RATIO: 0.3,        // 波峰突出量須超過最近 4 s 最大突出量的 30%
   MIN_AMP: 0.05,         // 最近 4 s 最大突出量低於此值（灰階）→ 訊號太弱，不找波峰
   OUTLIER: 0.30,         // 偏離最近 5 個有效間隔中位數超過 30% → 排除
+  IBI_MAX_MS: 1430,      // 間隔上限 1.43 s（= 60/42，對應心率下限 42 BPM）；超過代表中間漏抓，間隔記 null
+  LOST_CLEAR_MS: 1000,   // 手指離開超過 1 s → 清除粗估心率與「最近有效間隔」紀錄
   GAP_BREAK_MS: 300      // 相鄰兩格時間差超過此值 → 波形斷線
 };
 
@@ -537,6 +539,8 @@ const S = {
   nextCand: 0, lastPeakT: null,
   beats: [],        // {t, ibi, inst, ok}：最近 12 秒
   bpm: null, info: {},
+  uncoveredSince: null,   // 手指開始離開的時間（null＝目前有覆蓋）
+  validFrom: -Infinity,   // 只有此時間之後的有效間隔，才拿來判斷排除與計算粗估心率
   view: [],         // 手機小波形用 {seq,t,f}
   batch: [], beatBatch: [],
   canvas: null, ctx: null,
@@ -643,7 +647,8 @@ async function startCamera(deviceId) {
 
   // 【4-2c】重設量測狀態並開始逐格取樣
   Object.assign(S, { seq: 0, lastT: null, frameCount: 0, dupCount: 0, noTsCount: 0, raw: [], buf: [], nextCand: 0,
-                     lastPeakT: null, beats: [], bpm: null, view: [], batch: [], beatBatch: [], latest: null });
+                     lastPeakT: null, beats: [], bpm: null, view: [], batch: [], beatBatch: [], latest: null,
+                     uncoveredSince: null, validFrom: -Infinity });
   S.gen = (S.gen || 0) + 1;
   S.running = true;
   $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
@@ -727,8 +732,15 @@ function onFrame(now, meta) {
     S.view.push({ seq, t, f });
     while (S.view.length && S.view[0].t < t - 5000) S.view.shift();
 
-    if (covered) { S.buf.push({ t, f }); detectPeaks(t); }
-    else { S.buf = []; S.nextCand = 0; S.lastPeakT = null; }   // 中斷：下一拍重新起算（間隔 null）
+    if (covered) { S.uncoveredSince = null; S.buf.push({ t, f }); detectPeaks(t); }
+    else {
+      S.buf = []; S.nextCand = 0; S.lastPeakT = null;           // 中斷：下一拍重新起算（間隔 null）
+      if (S.uncoveredSince === null) S.uncoveredSince = t;
+      if (t - S.uncoveredSince >= CFG.LOST_CLEAR_MS) {          // 【修正 B、C】離開超過 1 s
+        S.validFrom = t;                                        //   舊的有效間隔不再當判斷基準
+        S.bpm = null;                                           //   粗估心率改為 null
+      }
+    }
   }
   scheduleFrame();
 }
@@ -770,9 +782,9 @@ function detectPeaks(tNow) {
 /** 【4-5】記錄一拍：瞬時心率 = 60000 / 間隔(ms)；偏離中位數 > 30% 標為排除 */
 function registerBeat(tp) {
   let ibi = null, inst = null, ok = false;
-  if (S.lastPeakT !== null) {
+  if (S.lastPeakT !== null && tp - S.lastPeakT <= CFG.IBI_MAX_MS) {   // 【修正 A】超過 1.43 s 不算間隔
     ibi = tp - S.lastPeakT; inst = 60000 / ibi; ok = true;
-    const recent = S.beats.filter(b => b.ok).slice(-5).map(b => b.ibi);
+    const recent = S.beats.filter(b => b.ok && b.t >= S.validFrom).slice(-5).map(b => b.ibi);
     if (recent.length >= 3 && Math.abs(ibi - median(recent)) / median(recent) > CFG.OUTLIER) ok = false;
   }
   S.lastPeakT = tp;
@@ -780,7 +792,7 @@ function registerBeat(tp) {
   S.beats.push(beat);
   while (S.beats.length && S.beats[0].t < tp - 12000) S.beats.shift();
   // 粗估心率 = 60000 / 最近 10 個有效間隔的平均（不是瞬時心率的平均）
-  const valid = S.beats.filter(b => b.ok).slice(-10).map(b => b.ibi);
+  const valid = S.beats.filter(b => b.ok && b.t >= S.validFrom).slice(-10).map(b => b.ibi);
   S.bpm = valid.length >= 3 ? 60000 / (valid.reduce((a, x) => a + x, 0) / valid.length) : null;
   S.beatBatch.push([+tp.toFixed(2), ibi === null ? null : +ibi.toFixed(1), inst === null ? null : +inst.toFixed(1), ok ? 1 : 0]);
 }
