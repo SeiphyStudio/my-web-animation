@@ -1,939 +1,853 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="zh-Hant">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>心動時刻 - 光學心率監測儀</title>
-    <style>
-        :root {
-            --bg-color: #050505;
-            --primary-color: #00ffcc; /* Neon Cyan */
-            --accent-color: #ff0055;  /* Neon Pink */
-            --text-color: #ffffff;
-            --glass-bg: rgba(20, 20, 20, 0.85);
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>心率量測｜階段 0 可行性測試</title>
+<style>
+  /* ================================================================
+     版面樣式（深色主題）
+     ================================================================ */
+  :root{
+    --bg:#0b0d12; --card:#151922; --line:#262c38; --text:#e6e9ef; --muted:#8b93a5;
+    --wave:#ff5a6e; --beat:#4dd88a; --rej:#6b7280;
+    --ok:#2fbf71; --warn:#e0a526; --err:#e5484d; --wait:#6b7280;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+  body{min-height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  main{flex:1;padding:16px;max-width:1200px;width:100%;margin:0 auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:10px}
+  .hidden{display:none !important}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600}
+  button,select{font:inherit;font-size:15px;padding:10px 16px;border-radius:8px;border:1px solid #3a4252;
+    background:#222838;color:var(--text);cursor:pointer}
+  select{padding:8px 10px;max-width:100%}
+  button.primary{background:#2563eb;border-color:#2563eb}
+  button.danger{background:#7f1d1d;border-color:#991b1b}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  input[type=text]{font:inherit;font-size:15px;padding:9px 10px;border-radius:8px;border:1px solid #3a4252;
+    background:#0f121a;color:var(--text);width:100%}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .muted{color:var(--muted)}
+  .mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}
 
-        body {
-            margin: 0;
-            padding: 0;
-            background-color: var(--bg-color);
-            color: var(--text-color);
-            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-        }
+  /* 狀態徽章 */
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+    font-size:14px;font-weight:600;background:#1f2430;border:1px solid var(--line)}
+  .badge::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--wait)}
+  .badge.connected::before{background:var(--warn)}
+  .badge.sensing::before{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .badge.error::before{background:var(--err)}
 
-        /* Canvas Container */
-        #canvas-container {
-            position: relative;
-            width: 100%;
-            height: 100%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
+  /* 原因說明框 */
+  .reason{border-left:4px solid var(--warn);background:#221d10;padding:10px 12px;border-radius:6px;
+    margin-bottom:14px;font-size:14px;line-height:1.6;white-space:pre-line}
+  .reason.err{border-color:var(--err);background:#2a1214}
+  .reason.info{border-color:#3b82f6;background:#0f1a2e}
 
-        canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
-        }
+  .home{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .home .card{display:flex;flex-direction:column;gap:10px}
+  .rx-top{display:grid;grid-template-columns:auto 1fr;gap:14px}
+  @media (max-width:760px){.rx-top{grid-template-columns:1fr}}
+  #qrCanvas{background:#fff;border-radius:6px;display:block;width:200px;height:200px;image-rendering:pixelated}
+  .link-box{word-break:break-all;font-size:13px;padding:8px;background:#0f121a;border-radius:6px;border:1px solid var(--line)}
 
-        /* 隱藏的 Video 元素 */
-        #video-feed { display: none; }
+  .readouts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media (max-width:520px){.readouts{grid-template-columns:repeat(2,1fr)}}
+  .ro{background:#0f121a;border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
+  .ro .k{font-size:13px;color:var(--muted)}
+  .ro .v{font-size:24px;font-variant-numeric:tabular-nums;margin-top:4px}
+  .ro.big .v{font-size:34px;color:var(--wave)}
+  .chart-wrap{position:relative;width:100%;height:300px}
+  .chart-wrap.small{height:140px}
+  canvas.chart{width:100%;height:100%;display:block}
+  .legend{display:flex;gap:16px;font-size:13px;flex-wrap:wrap;margin-top:6px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:14px}
+  .stats div{background:#0f121a;border:1px solid var(--line);border-radius:6px;padding:8px}
+  .stats b{display:block;font-size:16px;font-variant-numeric:tabular-nums;margin-top:2px;word-break:break-all}
 
-        /* UI Overlay */
-        .ui-layer {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            padding: 20px;
-            box-sizing: border-box;
-        }
-
-        /* Top Bar */
-        .header {
-            text-align: center;
-            background: var(--glass-bg);
-            padding: 10px 20px;
-            border-radius: 20px;
-            backdrop-filter: blur(5px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            align-self: center;
-            margin-top: 10px;
-            pointer-events: auto;
-        }
-
-        h1 {
-            margin: 0;
-            font-size: 1.2rem;
-            letter-spacing: 2px;
-            color: var(--primary-color);
-            text-shadow: 0 0 10px var(--primary-color);
-        }
-
-        .status-text {
-            font-size: 0.9rem;
-            color: #aaa;
-            margin-top: 5px;
-        }
-
-        /* Center Info (BPM Display) */
-        .center-display {
-            text-align: center;
-            pointer-events: none;
-        }
-
-        .bpm-value {
-            font-size: 5rem;
-            font-weight: bold;
-            color: var(--text-color);
-            text-shadow: 0 0 20px var(--accent-color);
-            font-variant-numeric: tabular-nums;
-        }
-
-        .bpm-label {
-            font-size: 1.2rem;
-            color: var(--accent-color);
-            text-transform: uppercase;
-            letter-spacing: 3px;
-        }
-
-        /* Camera Preview Circle */
-        #preview-container {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -150%);
-            width: 80px;
-            height: 80px;
-            border-radius: 50%;
-            border: 3px solid var(--primary-color);
-            overflow: hidden;
-            display: none;
-            box-shadow: 0 0 15px var(--primary-color);
-            z-index: 10;
-        }
-
-        /* Control Panel */
-        .controls {
-            pointer-events: auto;
-            background: var(--glass-bg);
-            padding: 20px;
-            border-radius: 20px;
-            width: 100%;
-            max-width: 400px;
-            align-self: center;
-            margin-bottom: 20px;
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            text-align: center;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            align-items: center;
-        }
-
-        button {
-            background: linear-gradient(135deg, var(--accent-color), #ff5500);
-            border: none;
-            color: white;
-            padding: 15px 30px;
-            font-size: 1.1rem;
-            border-radius: 30px;
-            cursor: pointer;
-            box-shadow: 0 4px 15px rgba(255, 0, 85, 0.4);
-            transition: transform 0.2s, box-shadow 0.2s;
-            width: 80%;
-            font-weight: bold;
-            letter-spacing: 1px;
-        }
-
-        button.secondary {
-            background: linear-gradient(135deg, #444, #666);
-            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-            font-size: 1rem;
-            padding: 10px 20px;
-        }
-        
-        button.share-btn {
-            background: linear-gradient(135deg, #00ccff, #0066ff);
-            box-shadow: 0 4px 15px rgba(0, 100, 255, 0.4);
-        }
-
-        button.stop-btn {
-            background: linear-gradient(135deg, #ff3333, #aa0000);
-            box-shadow: 0 4px 15px rgba(255, 0, 0, 0.4);
-        }
-
-        button:active { transform: scale(0.95); }
-        button:disabled { background: #444; box-shadow: none; cursor: not-allowed; color: #888; }
-
-        /* Instructions Overlay */
-        #instructions {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0,0,0,0.95);
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 100;
-            padding: 30px;
-            box-sizing: border-box;
-            text-align: center;
-        }
-
-        .course-info {
-            margin-bottom: 20px;
-            border-bottom: 1px solid #333;
-            padding-bottom: 20px;
-            width: 100%;
-            max-width: 400px;
-        }
-        
-        .course-school {
-            font-size: 1.1rem;
-            color: #ccc;
-            letter-spacing: 1px;
-            margin-bottom: 5px;
-        }
-        
-        .course-unit {
-            font-size: 1.8rem;
-            color: var(--primary-color);
-            font-weight: bold;
-            text-shadow: 0 0 10px rgba(0, 255, 204, 0.3);
-        }
-
-        .guide-container {
-            text-align: left; /* 靠左對齊 */
-            max-width: 320px;
-            width: 100%;
-            background: rgba(255,255,255,0.05);
-            padding: 20px;
-            border-radius: 15px;
-        }
-
-        .guide-step {
-            margin: 15px 0;
-            font-size: 1.1rem;
-            line-height: 1.6;
-        }
-        
-        .highlight { color: var(--primary-color); font-weight: bold; }
-
-        /* Report Overlay */
-        #report-overlay {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(5, 5, 5, 0.98);
-            display: none;
-            flex-direction: column;
-            justify-content: flex-start; /* 改為從上開始排，因為內容變多了 */
-            align-items: center;
-            z-index: 90;
-            padding: 20px;
-            padding-top: 40px;
-            overflow-y: auto; 
-            -webkit-overflow-scrolling: touch;
-        }
-
-        .chart-box {
-            width: 100%;
-            max-width: 350px;
-            background: rgba(255,255,255,0.05);
-            border-radius: 10px; 
-            padding: 5px;
-            margin: 10px 0;
-        }
-        
-        .export-buttons {
-            display: flex;
-            gap: 10px;
-            width: 100%;
-            max-width: 350px;
-            justify-content: center;
-            flex-wrap: wrap;
-            margin-top: 10px;
-            margin-bottom: 40px; /* 底部留白 */
-        }
-
-        .export-buttons button {
-            width: auto;
-            font-size: 0.9rem;
-            padding: 10px 20px;
-            flex: 1 0 40%;
-        }
-
-    </style>
+  .bigbtn{width:100%;font-size:18px;padding:16px}
+  .preview{display:flex;gap:12px;align-items:center}
+  #video{width:96px;height:96px;object-fit:cover;border-radius:50%;border:2px solid var(--line);background:#000}
+  .env{font-size:13px;line-height:1.7}
+</style>
 </head>
 <body>
 
-    <!-- 隱藏的 Video 元素 -->
-    <video id="video-feed" playsinline></video>
+<header>
+  <h1>心率量測｜階段 0 可行性測試</h1>
+  <span id="badge" class="badge">未啟動</span>
+</header>
 
-    <!-- 主畫布 -->
-    <div id="canvas-container">
-        <canvas id="main-canvas"></canvas>
-        <div id="preview-container">
-            <canvas id="preview-canvas" width="80" height="80"></canvas>
+<main>
+  <div id="reason" class="reason hidden"></div>
+
+  <!-- ===================== 首頁：選擇模式 ===================== -->
+  <section id="viewHome" class="home hidden">
+    <div class="card">
+      <h2>💻 電腦接收（測試用）</h2>
+      <div class="muted">產生 QR Code，接收手機的 PPG 波形與粗估心率。正式版的接收端會放在 GAS 網頁。</div>
+      <button class="primary" id="btnGoReceiver">開始接收</button>
+    </div>
+    <div class="card">
+      <h2>📱 手機量測</h2>
+      <div class="muted">通常直接掃電腦上的 QR Code 即可。也可以手動輸入配對碼：</div>
+      <input type="text" id="homePeerInput" placeholder="輸入電腦上顯示的配對碼" autocomplete="off" autocapitalize="off">
+      <button id="btnGoSender">連線到電腦</button>
+    </div>
+  </section>
+
+  <!-- ===================== 接收端（電腦 / Chromebook） ===================== -->
+  <section id="viewReceiver" class="hidden">
+    <div class="rx-top">
+      <div class="card">
+        <h2>手機掃描配對</h2>
+        <canvas id="qrCanvas" width="200" height="200"></canvas>
+      </div>
+      <div class="card">
+        <h2>配對連結</h2>
+        <div id="rxLink" class="link-box mono">取得配對碼中…</div>
+        <div class="row" style="margin-top:10px">
+          <button id="btnCopyLink" disabled>複製連結</button>
+          <span class="muted">配對碼：<span id="rxPeerId" class="mono">—</span></span>
         </div>
+      </div>
     </div>
 
-    <!-- UI 層 -->
-    <div class="ui-layer">
-        <div class="header">
-            <h1>心動時刻</h1>
-            <div class="status-text" id="status-display">等待啟動...</div>
-            <div style="font-size:0.7rem; color:#666; margin-top:5px;">臺中二中探究實作課程 v2.4</div>
-        </div>
+    <!--GAS-CARD-->
 
-        <div class="center-display" id="bpm-display-area" style="opacity: 0; transition: opacity 0.5s;">
-            <div class="bpm-value" id="bpm-value">--</div>
-            <div class="bpm-label">BPM</div>
-        </div>
-
-        <div class="controls">
-            <button id="action-btn">開啟相機權限</button>
-        </div>
+    <div class="card">
+      <h2>即時數據（來自手機）</h2>
+      <div class="readouts">
+        <div class="ro big"><div class="k">粗估心率</div><div class="v" id="rxBpm">—</div></div>
+        <div class="ro"><div class="k">實際幀率</div><div class="v" id="rxFps">—</div></div>
+        <div class="ro"><div class="k">手指覆蓋</div><div class="v" id="rxFinger" style="font-size:18px">—</div></div>
+        <div class="ro"><div class="k">閃光燈</div><div class="v" id="rxTorch" style="font-size:18px">—</div></div>
+      </div>
     </div>
 
-    <!-- 初始引導畫面 -->
-    <div id="instructions">
-        <div class="course-info">
-            <div class="course-school">臺中二中探究實作課程</div>
-            <div class="course-unit">單元：心動時刻</div>
-        </div>
-        
-        <h2 style="color: #fff; margin-bottom: 20px;">使用說明</h2>
-        
-        <div class="guide-container">
-            <div class="guide-step">1. 允許瀏覽器使用<span class="highlight">相機</span>。</div>
-            <div class="guide-step">2. 將手指輕輕蓋住<span class="highlight">主鏡頭與閃光燈</span>。</div>
-            <div class="guide-step">3. 保持靜止，放鬆手指，避免用力按壓。</div>
-            <div class="guide-step">4. 觀察即時波形，穩定後按下開始。</div>
-        </div>
-        
-        <div class="guide-step" style="font-size: 0.8rem; color: #666; margin-top: 20px;">
-            (注意：此為物理原理模擬程式，非專業醫療器材)
-        </div>
-        <button id="start-intro-btn" style="margin-top: 30px;">我了解了</button>
+    <div class="card">
+      <h2>PPG 波形（最近 10 秒，向上＝血量增加）</h2>
+      <div class="chart-wrap"><canvas class="chart" id="rxChart"></canvas></div>
+      <div class="legend">
+        <span style="color:var(--wave)">— 濾波後紅光訊號</span>
+        <span style="color:var(--beat)">│ 偵測到的心跳（數字＝瞬時心率）</span>
+        <span style="color:var(--rej)">│ 排除的心跳</span>
+      </div>
     </div>
 
-    <!-- 結果報告畫面 -->
-    <div id="report-overlay">
-        <div class="course-school" style="font-size: 0.9rem; margin-bottom:0;">心動時刻 - 實驗報告</div>
-        <h2 style="color: var(--primary-color); margin-top: 5px;">測量完成</h2>
-        
-        <div style="font-size: 1rem; color: #aaa;">平均心率</div>
-        <div class="bpm-value" id="final-avg-bpm" style="font-size: 4rem;">--</div>
-        <div class="bpm-label" style="font-size: 1rem; margin-bottom: 15px;">BPM</div>
-        
-        <!-- 圖表 1: 原始訊號 -->
-        <div class="chart-box">
-             <canvas id="signal-chart" width="340" height="150"></canvas>
-        </div>
+    <div class="card">
+      <h2>測試項目</h2>
+      <div class="stats">
+        <div>連線方式<b id="stConn">—</b></div>
+        <div>手機相機<b id="stCam">—</b></div>
+        <div>解析度<b id="stRes">—</b></div>
+        <div>時間戳來源<b id="stTs">—</b></div>
+        <div>中央區域 R / G / B<b id="stRGB">—</b></div>
+        <div>序號缺漏（累計）<b id="stLost">—</b></div>
+        <div>累計幀數<b id="stTotal">—</b></div>
+        <div>手機瀏覽器<b id="stUA" style="font-size:12px">—</b></div>
+      </div>
+    </div>
+  </section>
 
-        <!-- 圖表 2: BPM 趨勢 -->
-        <div class="chart-box">
-             <canvas id="bpm-chart" width="340" height="150"></canvas>
-        </div>
-        
-        <div class="export-buttons">
-            <button class="share-btn" id="share-btn">分享結果 (推薦)</button>
-            <button class="secondary" id="download-img-btn">下載圖表</button>
-            <button class="secondary" id="copy-csv-btn">複製數據</button>
-        </div>
-        
-        <button id="restart-btn" style="width: 80%; max-width: 300px;">重新測量</button>
+  <!-- ===================== 手機量測端 ===================== -->
+  <section id="viewSender" class="hidden">
+    <div class="card">
+      <h2>連線</h2>
+      <div class="row">
+        <input type="text" id="txPeerInput" style="flex:1;min-width:160px" autocomplete="off" autocapitalize="off">
+        <button id="btnReconnect">重新連線</button>
+      </div>
     </div>
 
-    <script>
-        const video = document.getElementById('video-feed');
-        const mainCanvas = document.getElementById('main-canvas');
-        const ctx = mainCanvas.getContext('2d');
-        const previewCanvas = document.getElementById('preview-canvas');
-        const previewCtx = previewCanvas.getContext('2d');
-        
-        const actionBtn = document.getElementById('action-btn');
-        const statusDisplay = document.getElementById('status-display');
-        const bpmDisplayArea = document.getElementById('bpm-display-area');
-        const bpmValueEl = document.getElementById('bpm-value');
-        const previewContainer = document.getElementById('preview-container');
-        
-        const instructions = document.getElementById('instructions');
-        const reportOverlay = document.getElementById('report-overlay');
-        const signalChart = document.getElementById('signal-chart');
-        const bpmChart = document.getElementById('bpm-chart');
-        
-        const STATE = {
-            IDLE: 'idle',
-            CAMERA_READY: 'camera_ready',
-            COUNTDOWN: 'countdown',
-            MEASURING: 'measuring',
-            RESULT: 'result'
-        };
-        let currentState = STATE.IDLE;
+    <div class="card">
+      <button class="primary bigbtn" id="btnStart">開啟相機與閃光燈</button>
+      <button class="danger bigbtn hidden" id="btnStop" style="margin-top:8px">停止</button>
+      <div class="row" style="margin-top:10px">
+        <span class="muted">相機：</span>
+        <select id="camSel" disabled><option>（開啟後可切換）</option></select>
+      </div>
+    </div>
 
-        // 訊號處理變數
-        let signalBuffer = [];       
-        const BUFFER_SIZE = 300;     
-        let brightnessHistory = [];  
-        
-        // 改良版心率計算變數
-        let beats = [];              
-        let displayBPM = 0;          
-        let startTime = 0;
-        let sessionData = [];        // 存儲完整的 {time, bpm} 記錄
-        let rawSignalHistory = [];   // 用於最後畫圖 {time, value}
-        
-        // 動態閾值相關
-        let dynamicThreshold = 0;
+    <div class="card">
+      <div class="preview">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="muted" style="font-size:14px;line-height:1.6">
+          指尖<b>輕輕</b>蓋住後鏡頭與閃光燈，<br>畫面應呈均勻紅色。太用力會壓住血流。
+        </div>
+      </div>
+      <div class="readouts" style="margin-top:12px">
+        <div class="ro big"><div class="k">粗估心率</div><div class="v" id="txBpm">—</div></div>
+        <div class="ro"><div class="k">實際幀率</div><div class="v" id="txFps">—</div></div>
+        <div class="ro"><div class="k">手指覆蓋</div><div class="v" id="txFinger" style="font-size:18px">—</div></div>
+        <div class="ro"><div class="k">閃光燈</div><div class="v" id="txTorch" style="font-size:18px">—</div></div>
+      </div>
+      <div class="chart-wrap small" style="margin-top:10px"><canvas class="chart" id="txChart"></canvas></div>
+    </div>
 
-        let streamTrack = null;
+    <div class="card env">
+      <h2>環境檢查</h2>
+      <div id="txEnv"></div>
+      <div class="muted" style="margin-top:6px">請保持此頁在前景、螢幕不要關閉。粗估心率只用來確認「量得到」，正式演算法在階段 1。</div>
+    </div>
+  </section>
+</main>
 
-        function resize() {
-            mainCanvas.width = window.innerWidth;
-            mainCanvas.height = window.innerHeight;
-        }
-        window.addEventListener('resize', resize);
-        resize();
+<footer>教學用途，非醫療器材｜臺中二中 阿發老師 設計</footer>
 
-        document.getElementById('start-intro-btn').addEventListener('click', () => {
-            instructions.style.display = 'none';
-        });
+<!-- 外部套件：固定版本 + SRI 完整性雜湊 -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
+        integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR"
+        crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
+        integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
+        crossorigin="anonymous"></script>
 
-        actionBtn.addEventListener('click', handleAction);
-        document.getElementById('restart-btn').addEventListener('click', resetApp);
-        document.getElementById('download-img-btn').addEventListener('click', downloadChartImage);
-        document.getElementById('copy-csv-btn').addEventListener('click', copyCSVData);
-        document.getElementById('share-btn').addEventListener('click', shareResult);
+<script>
+'use strict';
 
-        function resetApp() {
-            reportOverlay.style.display = 'none';
-            currentState = STATE.CAMERA_READY;
-            statusDisplay.textContent = "準備就緒，請蓋住鏡頭";
-            actionBtn.textContent = "開始測量";
-            actionBtn.className = ""; // Reset class
-            actionBtn.disabled = false;
-            bpmDisplayArea.style.opacity = 0;
-            
-            signalBuffer = [];
-            beats = [];
-            sessionData = [];
-            rawSignalHistory = [];
-            displayBPM = 0;
-            
-            previewContainer.style.display = 'block';
-            startAnimationLoop();
-        }
+/* ==================================================================
+   【0】設定
+   IS_GAS    ：此檔放在 GAS 時為 true（只當接收端）
+   PHONE_URL ：GAS 版 QR Code 要指向的手機頁網址（GitHub Pages）
+   ================================================================== */
+const IS_GAS = false;
+const PHONE_URL = '';
 
-        async function handleAction() {
-            if (currentState === STATE.IDLE) {
-                try {
-                    statusDisplay.textContent = "正在啟動相機...";
-                    const constraints = {
-                        audio: false,
-                        video: {
-                            facingMode: 'environment',
-                            width: { ideal: 640 },
-                            height: { ideal: 480 },
-                            frameRate: { ideal: 60 }
-                        }
-                    };
-                    
-                    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-                    video.srcObject = stream;
-                    await video.play();
+const CFG = {
+  WINDOW_MS: 10000,      // 接收端波形顯示最近 10 秒
+  BATCH_MS: 100,         // 手機每 100 ms 打包送出一次（每筆仍保留自己的時間與序號）
+  STALE_MS: 1500,        // 超過 1.5 秒沒新資料 → 不算量測中
+  NO_FRAME_TIMEOUT_MS: 3000,
+  ROI: 0.5,              // 取畫面中央 50% × 50% 區域
+  ROI_PX: 32,            // 縮成 32×32 再算平均（1024 個像素）
+  BASE_MS: 1500,         // 基線：最近 1.5 s 平均（去掉手指壓力造成的緩慢漂移）
+  SMOOTH_MS: 150,        // 平滑：最近 0.15 s 平均（去掉逐格雜訊）
+  PEAK_HALF_MS: 200,     // 波峰必須是前後 0.2 s 內的最大值
+  REFRACTORY_MS: 280,    // 兩拍最小間隔 0.28 s（= 60/210，對應心率上限約 214 BPM）
+  PROM_MS: 600,          // 突出量 = 波峰值 − 前 0.6 s 內最低值（不受基線偏移影響）
+  AMP_RATIO: 0.3,        // 波峰突出量須超過最近 4 s 最大突出量的 30%
+  MIN_AMP: 0.05,         // 最近 4 s 最大突出量低於此值（灰階）→ 訊號太弱，不找波峰
+  OUTLIER: 0.30,         // 偏離最近 5 個有效間隔中位數超過 30% → 排除
+  GAP_BREAK_MS: 300      // 相鄰兩格時間差超過此值 → 波形斷線
+};
 
-                    streamTrack = stream.getVideoTracks()[0];
-                    const capabilities = streamTrack.getCapabilities();
-                    if (capabilities.torch) {
-                        try {
-                            await streamTrack.applyConstraints({ advanced: [{ torch: true }] });
-                        } catch (e) {
-                            console.warn("閃光燈開啟失敗", e);
-                            statusDisplay.textContent = "無法開啟閃光燈，請手動補光";
-                        }
-                    }
+const $ = id => document.getElementById(id);
+const numOrNull = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+const fmt = (v, d = 1) => v === null || v === undefined ? 'null' : v.toFixed(d);
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 
-                    currentState = STATE.CAMERA_READY;
-                    statusDisplay.textContent = "請將手指蓋住鏡頭與閃光燈";
-                    actionBtn.textContent = "開始測量";
-                    previewContainer.style.display = 'block';
-                    
-                    startAnimationLoop();
+function show(viewId) {
+  ['viewHome', 'viewReceiver', 'viewSender'].forEach(id => $(id).classList.toggle('hidden', id !== viewId));
+}
+const BADGE_TEXT = { idle: '未啟動', waiting: '等待配對', connected: '已連線', sensing: '量測中', error: '錯誤' };
+function setBadge(state) { const b = $('badge'); b.className = 'badge ' + state; b.textContent = BADGE_TEXT[state] || state; }
+function setReason(text, level = 'warn') {
+  const r = $('reason');
+  if (!text) { r.classList.add('hidden'); return; }
+  r.className = 'reason' + (level === 'err' ? ' err' : level === 'info' ? ' info' : '');
+  r.textContent = text;
+}
 
-                } catch (err) {
-                    console.error(err);
-                    alert("無法存取相機。請檢查權限。");
-                    statusDisplay.textContent = "相機啟動失敗";
-                }
-            } else if (currentState === STATE.CAMERA_READY) {
-                startCountdown();
-            } else if (currentState === STATE.MEASURING) {
-                finishMeasurement(); // 手動結束
-            }
-        }
+function peerErrorText(err) {
+  const map = {
+    'browser-incompatible': '此瀏覽器不支援 WebRTC，無法建立點對點連線。',
+    'peer-unavailable': '找不到這個配對碼：接收端頁面可能已關閉或重新整理。請重新掃描 QR Code。',
+    'network': '無法連到 PeerJS 配對伺服器（0.peerjs.com）。請檢查網路，或校園網路是否阻擋。',
+    'server-error': 'PeerJS 配對伺服器回應錯誤，請稍後再試。',
+    'socket-error': '與配對伺服器的連線發生錯誤。',
+    'socket-closed': '與配對伺服器的連線被關閉。',
+    'unavailable-id': '配對碼衝突，請重新整理接收端頁面。',
+    'webrtc': 'WebRTC 連線失敗（網路可能阻擋點對點傳輸）。'
+  };
+  return (map[err && err.type] || '連線錯誤') + `\n（代碼：${err && err.type}；${err && err.message}）`;
+}
 
-        function startCountdown() {
-            currentState = STATE.COUNTDOWN;
-            actionBtn.disabled = true;
-            let count = 3;
-            
-            const timer = setInterval(() => {
-                count--;
-                if (count <= 0) {
-                    clearInterval(timer);
-                    startMeasurement();
-                }
-            }, 1000);
-            
-            window.countdownValue = 3;
-            const uiTimer = setInterval(() => {
-                window.countdownValue--;
-                if(window.countdownValue <= 0) clearInterval(uiTimer);
-            }, 1000);
-        }
+/* ==================================================================
+   【1】啟動
+   ================================================================== */
+function boot() {
+  if (typeof Peer === 'undefined') {
+    setBadge('error');
+    setReason('PeerJS 套件載入失敗：無法連到 cdn.jsdelivr.net，或檔案完整性（SRI）驗證不符。', 'err');
+    return;
+  }
+  if (IS_GAS) { startReceiver(); gasChecks(); return; }
 
-        function startMeasurement() {
-            currentState = STATE.MEASURING;
-            startTime = performance.now();
-            
-            // UI 更新：變為停止按鈕
-            statusDisplay.textContent = "測量中... 按下結束以停止";
-            actionBtn.textContent = "結束測量";
-            actionBtn.className = "stop-btn";
-            actionBtn.disabled = false;
-            
-            bpmDisplayArea.style.opacity = 1;
-            beats = [];
-            brightnessHistory = [];
-            rawSignalHistory = [];
-            sessionData = [];
-            displayBPM = 0;
-            bpmValueEl.textContent = "--";
-        }
+  const targetId = new URLSearchParams(location.search).get('peer');
+  if (targetId) startSender(targetId);
+  else { show('viewHome'); setBadge('idle'); }
 
-        function finishMeasurement() {
-            currentState = STATE.RESULT;
-            
-            previewContainer.style.display = 'none';
-            reportOverlay.style.display = 'flex';
-            
-            // 計算總平均 BPM (剔除極端值)
-            const validReadings = sessionData
-                .map(d => d.bpm)
-                .filter(r => r > 40 && r < 180);
-            
-            const avg = validReadings.length > 5 
-                ? Math.round(validReadings.reduce((a, b) => a + b, 0) / validReadings.length) 
-                : "--";
-            
-            document.getElementById('final-avg-bpm').textContent = avg;
+  $('btnGoReceiver').onclick = startReceiver;
+  $('btnGoSender').onclick = () => {
+    const id = $('homePeerInput').value.trim();
+    if (!id) { setReason('請先輸入配對碼。'); return; }
+    history.replaceState(null, '', location.pathname + '?peer=' + encodeURIComponent(id));
+    startSender(id);
+  };
+}
 
-            drawSignalChart(); // 畫原始波形
-            drawBPMChart();    // 畫心率曲線
-        }
+/* ==================================================================
+   【2】接收端
+   ================================================================== */
+const R = {
+  peer: null, conn: null,
+  samples: [],      // {seq, t, r, g, b, f}
+  beats: [],        // {t, ibi, inst, ok}
+  bpm: null, info: {}, latestT: null, lastSeq: null, lost: 0, total: 0,
+  lastRecvAt: 0, phoneState: null, phoneReason: '', dirty: true, connText: '—'
+};
 
-        function startAnimationLoop() {
-            requestAnimationFrame(loop);
-        }
+function startReceiver() {
+  show('viewReceiver');
+  setBadge('waiting');
+  setReason('正在向 PeerJS 配對伺服器取得配對碼…', 'info');
 
-        function loop(timestamp) {
-            if (currentState === STATE.RESULT) return;
+  R.peer = new Peer({ debug: 1 });
 
-            ctx.fillStyle = 'rgba(5, 5, 5, 0.2)';
-            ctx.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
+  // 【2-1】取得配對碼 → 組合手機頁連結並畫 QR Code
+  R.peer.on('open', id => {
+    const base = IS_GAS ? PHONE_URL : location.origin + location.pathname;
+    const link = base + '?peer=' + encodeURIComponent(id);
+    $('rxPeerId').textContent = id;
+    $('rxLink').textContent = link;
+    $('btnCopyLink').disabled = false;
+    $('btnCopyLink').onclick = () => navigator.clipboard.writeText(link)
+      .then(() => { $('btnCopyLink').textContent = '已複製'; setTimeout(() => $('btnCopyLink').textContent = '複製連結', 1200); })
+      .catch(() => setReason('無法寫入剪貼簿，請手動選取連結複製。'));
+    drawQR(link);
+    if (IS_GAS && !PHONE_URL) setReason('Index.html 的 PHONE_URL 尚未設定，QR Code 無法使用。', 'err');
+    else setReason('請用手機相機掃描 QR Code。', 'info');
+  });
 
-            if (video.readyState === video.HAVE_ENOUGH_DATA) {
-                const sx = Math.floor(video.videoWidth / 2 - 25);
-                const sy = Math.floor(video.videoHeight / 2 - 25);
-                
-                previewCtx.drawImage(video, sx, sy, 50, 50, 0, 0, 80, 80);
-                const frameData = previewCtx.getImageData(0, 0, 80, 80);
-                const data = frameData.data;
-                
-                let totalRed = 0;
-                let pixelCount = data.length / 4;
+  // 【2-2】手機連進來：新連線取代舊連線
+  R.peer.on('connection', conn => {
+    if (R.conn && R.conn.open) R.conn.close();
+    R.conn = conn;
+    conn.on('open', () => { resetReceiverData(); R.phoneState = 'connected'; setReason(''); });
+    conn.on('data', handleReceiverMsg);
+    conn.on('close', () => { if (R.conn === conn) { R.conn = null; R.connText = '—'; setReason('手機已中斷連線，等待重新配對（QR Code 仍有效）。'); } });
+  });
+  R.peer.on('disconnected', () => { if (!R.peer.destroyed) R.peer.reconnect(); });
+  R.peer.on('error', err => setReason(peerErrorText(err), 'err'));
 
-                for (let i = 0; i < data.length; i += 4) {
-                    totalRed += data[i];
-                }
-                let avgRed = totalRed / pixelCount;
+  setInterval(receiverTick, 250);
+  setInterval(updateConnType, 3000);
+  requestAnimationFrame(receiverRender);
+  window.addEventListener('resize', () => R.dirty = true);
+}
 
-                // --- 改良的訊號處理 ---
-                
-                brightnessHistory.push(avgRed);
-                if (brightnessHistory.length > 30) brightnessHistory.shift(); 
-                const localAvg = brightnessHistory.reduce((a, b) => a + b, 0) / brightnessHistory.length;
-                
-                let signal = (localAvg - avgRed) * 8; 
+function resetReceiverData() {
+  R.samples = []; R.beats = []; R.bpm = null; R.latestT = null; R.lastSeq = null;
+  R.lost = 0; R.total = 0; R.lastRecvAt = 0; R.dirty = true;
+}
 
-                if (currentState === STATE.MEASURING) {
-                    rawSignalHistory.push({ t: (timestamp - startTime) / 1000, val: signal });
-                }
+/** 【2-3】訊息格式
+ *  hello  {type, ua}
+ *  info   {type, torch, ts, w, h, cam}                  相機狀態
+ *  status {type, state, reason}
+ *  batch  {type, s:[[seq,t,r,g,b,f],...], p:[[t,ibi,inst,ok],...], bpm}
+ */
+function handleReceiverMsg(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'hello') { resetReceiverData(); R.info.ua = msg.ua; return; }
+  if (msg.type === 'info') { Object.assign(R.info, msg); R.dirty = true; return; }
+  if (msg.type === 'status') {
+    R.phoneState = msg.state; R.phoneReason = msg.reason || '';
+    if (msg.state === 'started') resetReceiverData();
+    return;
+  }
+  if (msg.type === 'batch') {
+    for (const row of msg.s || []) {
+      const seq = numOrNull(row[0]); if (seq === null) continue;
+      if (R.lastSeq !== null && seq > R.lastSeq + 1) R.lost += seq - R.lastSeq - 1;
+      R.lastSeq = seq; R.total++;
+      const s = { seq, t: numOrNull(row[1]), r: numOrNull(row[2]), g: numOrNull(row[3]), b: numOrNull(row[4]), f: numOrNull(row[5]) };
+      R.samples.push(s);
+      if (s.t !== null && (R.latestT === null || s.t > R.latestT)) R.latestT = s.t;
+    }
+    for (const p of msg.p || []) R.beats.push({ t: p[0], ibi: numOrNull(p[1]), inst: numOrNull(p[2]), ok: !!p[3] });
+    R.bpm = numOrNull(msg.bpm);
+    if (R.latestT !== null) {
+      const cut = R.latestT - CFG.WINDOW_MS - 1000;
+      while (R.samples.length && (R.samples[0].t === null || R.samples[0].t < cut)) R.samples.shift();
+      while (R.beats.length && R.beats[0].t < cut) R.beats.shift();
+    }
+    R.lastRecvAt = performance.now();
+    R.dirty = true;
+  }
+}
 
-                if (signalBuffer.length > BUFFER_SIZE) signalBuffer.shift();
-                signalBuffer.push(signal);
+/** 【2-4】狀態：等待配對／已連線／量測中 */
+function receiverTick() {
+  const connected = R.conn && R.conn.open;
+  const fresh = performance.now() - R.lastRecvAt < CFG.STALE_MS;
+  if (!connected) { setBadge('waiting'); return; }
+  if (fresh) { setBadge('sensing'); setReason(R.phoneReason ? '手機回報：' + R.phoneReason : ''); return; }
+  setBadge('connected');
+  if (R.phoneState === 'hidden') setReason('手機頁面已切到背景，相機會暫停。請回到該頁面。');
+  else if (R.phoneState === 'sensing') setReason('超過 1.5 秒沒有收到手機資料：手機可能切到背景、螢幕關閉或網路中斷。');
+  else if (R.phoneReason) setReason('手機回報：' + R.phoneReason, R.phoneState === 'error' ? 'err' : 'warn');
+  else setReason('手機已連線，等待手機按下「開啟相機與閃光燈」。', 'info');
+}
 
-                drawWaveform(signalBuffer);
+/** 【2-5】連線方式：從 WebRTC 統計資料讀出實際使用的候選路徑
+ *  host  = 同一區域網路直連；srflx/prflx = 經 NAT 打洞直連；relay = 經 TURN 中繼伺服器
+ */
+async function updateConnType() {
+  const pc = R.conn && R.conn.open && R.conn.peerConnection;
+  if (!pc) { $('stConn').textContent = '—'; return; }
+  try {
+    const stats = await pc.getStats();
+    let pairId = null, pair = null;
+    stats.forEach(s => { if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId; });
+    stats.forEach(s => {
+      if (s.type !== 'candidate-pair') return;
+      if (pairId ? s.id === pairId : (s.nominated && s.state === 'succeeded')) pair = s;
+    });
+    if (!pair) { $('stConn').textContent = '判斷中…'; return; }
+    const lt = stats.get(pair.localCandidateId)?.candidateType, rt = stats.get(pair.remoteCandidateId)?.candidateType;
+    const rtt = numOrNull(pair.currentRoundTripTime);
+    let txt = (lt === 'relay' || rt === 'relay') ? '⚠️ 經 TURN 中繼' : (lt === 'host' && rt === 'host') ? '✅ 區域網路直連' : '✅ 經 NAT 直連';
+    txt += `（${lt}/${rt}${rtt === null ? '' : '，RTT ' + (rtt * 1000).toFixed(0) + ' ms'}）`;
+    $('stConn').textContent = txt;
+  } catch (e) { $('stConn').textContent = '無法讀取：' + e.message; }
+}
 
-                if (currentState === STATE.MEASURING) {
-                    detectHeartbeatAdaptive(signal, timestamp);
-                    drawRecordingStatus(timestamp);
-                } else if (currentState === STATE.COUNTDOWN) {
-                    drawCountdown();
-                }
+/** 【2-6】畫面更新 */
+function receiverRender() {
+  if (R.dirty) {
+    R.dirty = false;
+    const last = R.samples[R.samples.length - 1];
+    $('rxBpm').textContent = R.bpm === null ? (last ? 'null' : '—') : R.bpm.toFixed(0);
+    $('rxFps').textContent = fpsOf(R.samples.map(s => s.t));
+    $('rxFinger').textContent = last ? fingerText(last.r, last.g) : '—';
+    $('rxTorch').textContent = R.info.torch || '—';
+    $('stCam').textContent = R.info.cam || '—';
+    $('stRes').textContent = R.info.w ? `${R.info.w}×${R.info.h}` : '—';
+    $('stTs').textContent = R.info.ts || '—';
+    $('stRGB').textContent = last ? `${fmt(last.r)} / ${fmt(last.g)} / ${fmt(last.b)}` : '—';
+    $('stLost').textContent = R.lost;
+    $('stTotal').textContent = R.total;
+    $('stUA').textContent = R.info.ua || '—';
+    drawWave($('rxChart'), R.samples, R.beats, R.latestT, CFG.WINDOW_MS, true);
+  }
+  requestAnimationFrame(receiverRender);
+}
 
-                if(avgRed < 40) {
-                     statusDisplay.textContent = "光線不足，請緊貼閃光燈";
-                     statusDisplay.style.color = "red";
-                } else if (currentState === STATE.MEASURING) {
-                     statusDisplay.textContent = "測量中... 按下按鈕結束";
-                     statusDisplay.style.color = "var(--primary-color)";
-                } else if (currentState === STATE.CAMERA_READY) {
-                     statusDisplay.textContent = "訊號穩定，請按開始";
-                     statusDisplay.style.color = "#aaa";
-                }
-            }
+/* ==================================================================
+   【3】共用：幀率、手指判斷、波形繪圖、QR Code
+   ================================================================== */
 
-            requestAnimationFrame(loop);
-        }
+/** 實際幀率 = (最近 5 秒內格數 − 1) ÷ 首尾時間差 */
+function fpsOf(ts) {
+  const v = ts.filter(t => t !== null);
+  if (v.length < 2) return '—';
+  const end = v[v.length - 1], win = v.filter(t => t >= end - 5000);
+  const span = win[win.length - 1] - win[0];
+  return span > 0 ? ((win.length - 1) * 1000 / span).toFixed(1) + ' fps' : '—';
+}
 
-        // --- 改良版：自適應峰值偵測算法 ---
-        
-        let lastBeatTime = 0;
-        let signalWindow = []; 
-        const WINDOW_SIZE = 60; 
+/** 手指覆蓋判斷：指尖被光照透時畫面以紅色為主 */
+function fingerState(r, g) {
+  if (r === null || g === null) return 'unknown';
+  if (r >= 250) return 'saturated';             // 紅色飽和：亮度變化被截掉
+  if (r < 30) return 'dark';                    // 太暗：沒有光源或鏡頭被完全遮住
+  if (r > 60 && r > 1.8 * g) return 'covered';  // 紅色明顯多於綠色
+  return 'uncovered';
+}
+function fingerText(r, g) {
+  return { covered: '✅ 已覆蓋', saturated: '⚠️ 過亮', dark: '⚠️ 太暗', uncovered: '❌ 未覆蓋', unknown: 'null' }[fingerState(r, g)];
+}
 
-        function detectHeartbeatAdaptive(signal, time) {
-            signalWindow.push(signal);
-            if (signalWindow.length > WINDOW_SIZE) signalWindow.shift();
+/** 波形繪圖：向上＝血量增加；心跳以直線標示，排除者為灰色 */
+function drawWave(cv, samples, beats, tEnd, spanMs, labels) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const L = 10, Rr = 10, T = 18, B = labels ? 22 : 6, pw = W - L - Rr, ph = H - T - B;
+  const css = getComputedStyle(document.documentElement);
 
-            let min = Math.min(...signalWindow);
-            let max = Math.max(...signalWindow);
-            let amplitude = max - min;
-            
-            dynamicThreshold = min + amplitude * 0.75;
-            
-            const isSignificant = amplitude > 3.0; 
+  ctx.strokeStyle = '#1e2330'; ctx.lineWidth = 1; ctx.fillStyle = '#8b93a5'; ctx.font = '11px system-ui';
+  const nSec = spanMs / 1000;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let k = 0; k <= nSec; k++) {
+    const x = L + k / nSec * pw;
+    ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+    if (labels) ctx.fillText((k - nSec) + ' s', x, T + ph + 5);
+  }
+  if (tEnd === null) {
+    ctx.textBaseline = 'middle'; ctx.font = '14px system-ui';
+    ctx.fillText('尚無實測資料', L + pw / 2, T + ph / 2); return;
+  }
+  const tStart = tEnd - spanMs;
+  let maxAbs = 0;
+  for (const s of samples) if (s.t !== null && s.t >= tStart && s.f !== null) maxAbs = Math.max(maxAbs, Math.abs(s.f));
+  const yMax = Math.max(0.2, maxAbs * 1.2);
+  const xOf = t => L + (t - tStart) / spanMs * pw, yOf = v => T + (1 - (v + yMax) / (2 * yMax)) * ph;
 
-            if (signal > dynamicThreshold && (time - lastBeatTime > 400) && isSignificant) {
-                
-                let delta = time - lastBeatTime;
-                
-                if (lastBeatTime !== 0) {
-                    let instantBPM = 60000 / delta;
+  ctx.save(); ctx.beginPath(); ctx.rect(L, T - 16, pw, ph + 16); ctx.clip();
+  // 心跳標記
+  ctx.textBaseline = 'bottom'; ctx.font = '11px system-ui';
+  for (const b of beats) {
+    if (b.t < tStart) continue;
+    ctx.strokeStyle = b.ok ? css.getPropertyValue('--beat') : css.getPropertyValue('--rej');
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath(); ctx.moveTo(xOf(b.t), T); ctx.lineTo(xOf(b.t), T + ph); ctx.stroke();
+    if (labels && b.inst !== null) ctx.fillText(b.inst.toFixed(0), xOf(b.t), T - 2);
+  }
+  // 波形：null、序號不連續或時間間隔過大處斷線
+  ctx.strokeStyle = css.getPropertyValue('--wave'); ctx.lineWidth = 1.8; ctx.beginPath();
+  let prev = null;
+  for (const s of samples) {
+    if (s.t === null || s.t < tStart || s.f === null) { prev = null; continue; }
+    const cont = prev && s.seq === prev.seq + 1 && s.t - prev.t <= CFG.GAP_BREAK_MS;
+    if (cont) ctx.lineTo(xOf(s.t), yOf(s.f)); else ctx.moveTo(xOf(s.t), yOf(s.f));
+    prev = s;
+  }
+  ctx.stroke(); ctx.restore();
+}
 
-                    if (instantBPM > 40 && instantBPM < 160) {
-                        
-                        if (displayBPM === 0) {
-                            displayBPM = instantBPM;
-                        } else {
-                            displayBPM = displayBPM * 0.7 + instantBPM * 0.3;
-                        }
+function drawQR(text) {
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), quiet = 4, cv = $('qrCanvas'), ctx = cv.getContext('2d');
+  const cell = Math.floor(cv.width / (n + quiet * 2)), off = Math.floor((cv.width - cell * n) / 2);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+}
 
-                        bpmValueEl.textContent = Math.round(displayBPM);
-                        
-                        sessionData.push({
-                            time: (time - startTime) / 1000, 
-                            bpm: Math.round(instantBPM)
-                        });
+/* ==================================================================
+   【4】手機量測端
+   ================================================================== */
+const S = {
+  peer: null, conn: null, targetId: '',
+  stream: null, track: null, running: false, useRVFC: false, tsField: null,
+  seq: 0, lastT: null, frameCount: 0, dupCount: 0, noTsCount: 0,
+  raw: [],          // {t, r}：最近 2 秒，算基線與平滑
+  buf: [],          // {t, f}：最近 4 秒，找波峰
+  nextCand: 0, lastPeakT: null,
+  beats: [],        // {t, ibi, inst, ok}：最近 12 秒
+  bpm: null, info: {},
+  view: [],         // 手機小波形用 {seq,t,f}
+  batch: [], beatBatch: [],
+  canvas: null, ctx: null,
+  batchTimer: null, noFrameTimer: null, wakeLock: null, lastFrameAt: 0, latest: null
+};
 
-                        triggerBeatEffect();
-                    }
-                }
-                
-                lastBeatTime = time;
-                beats.push(time);
-            }
-        }
+function startSender(id) {
+  show('viewSender');
+  S.targetId = id; $('txPeerInput').value = id;
+  S.canvas = document.createElement('canvas');
+  S.canvas.width = S.canvas.height = CFG.ROI_PX;
+  S.ctx = S.canvas.getContext('2d', { willReadFrequently: true });
+  renderEnv();
 
-        function triggerBeatEffect() {
-            ctx.fillStyle = 'rgba(255, 0, 85, 0.2)';
-            ctx.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
-            bpmValueEl.style.transform = "scale(1.2)";
-            setTimeout(() => bpmValueEl.style.transform = "scale(1)", 100);
-        }
+  $('btnStart').onclick = () => startCamera(null);
+  $('btnStop').onclick = stopCamera;
+  $('camSel').onchange = e => startCamera(e.target.value);
+  $('btnReconnect').onclick = () => {
+    const nid = $('txPeerInput').value.trim(); if (!nid) return;
+    history.replaceState(null, '', location.pathname + '?peer=' + encodeURIComponent(nid));
+    S.targetId = nid; connectToReceiver();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) sendStatus('hidden', '頁面切到背景');
+    else if (S.running) { requestWakeLock(); sendStatus('sensing', ''); }
+  });
 
-        function drawWaveform(buffer) {
-            if (buffer.length < 2) return;
+  connectToReceiver();
+  setInterval(senderTick, 250);
+  requestAnimationFrame(senderRender);
+}
 
-            const centerY = mainCanvas.height / 2;
-            const stepX = mainCanvas.width / BUFFER_SIZE;
+function renderEnv() {
+  const ok = b => b ? '✅' : '❌';
+  $('txEnv').innerHTML =
+    `${ok(window.isSecureContext)} HTTPS 安全環境<br>` +
+    `${ok(!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia))} 相機 API（getUserMedia）<br>` +
+    `${ok('requestVideoFrameCallback' in HTMLVideoElement.prototype)} 逐格回呼（requestVideoFrameCallback）<br>` +
+    `${ok('wakeLock' in navigator)} 螢幕常亮 API`;
+}
 
-            ctx.beginPath();
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = 'var(--primary-color)';
-            ctx.lineJoin = 'round';
-            ctx.shadowBlur = 10;
-            ctx.shadowColor = 'var(--primary-color)';
+/** 【4-1】連線到接收端（與加速度觀察器相同） */
+function connectToReceiver() {
+  if (S.peer) { try { S.peer.destroy(); } catch (_) {} }
+  S.conn = null;
+  setReason('正在連線到電腦…', 'info');
+  S.peer = new Peer({ debug: 1 });
+  S.peer.on('open', () => {
+    const conn = S.peer.connect(S.targetId, { reliable: true, serialization: 'json' });
+    conn.on('open', () => {
+      S.conn = conn;
+      conn.send({ type: 'hello', ua: navigator.userAgent });
+      conn.send(Object.assign({ type: 'info' }, S.info));
+      sendStatus(S.running ? 'sensing' : 'connected', '');
+      setReason('');
+    });
+    conn.on('close', () => { if (S.conn === conn) { S.conn = null; setReason('與電腦的連線已中斷，可按「重新連線」。'); } });
+  });
+  S.peer.on('disconnected', () => { if (!S.peer.destroyed) S.peer.reconnect(); });
+  S.peer.on('error', err => setReason(peerErrorText(err), 'err'));
+}
 
-            for (let i = 0; i < buffer.length; i++) {
-                const x = i * stepX;
-                const y = centerY - (buffer[i] * 5); 
-                if (i === 0) ctx.moveTo(x, y);
-                else ctx.lineTo(x, y);
-            }
-            ctx.stroke();
-            ctx.shadowBlur = 0;
+/** 【4-2】開啟後鏡頭與閃光燈（deviceId 為 null 時用 facingMode 選後鏡頭） */
+async function startCamera(deviceId) {
+  if (!window.isSecureContext) return fail('目前不是 HTTPS，瀏覽器不允許開啟相機。');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return fail('此瀏覽器不支援相機 API。');
+  stopStream();
 
-            const lastX = (buffer.length - 1) * stepX;
-            const lastY = centerY - (buffer[buffer.length - 1] * 5);
-            ctx.beginPath();
-            ctx.arc(lastX, lastY, 5, 0, Math.PI * 2);
-            ctx.fillStyle = '#fff';
-            ctx.fill();
-        }
+  const video = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } };
+  if (deviceId) video.deviceId = { exact: deviceId }; else video.facingMode = { ideal: 'environment' };
+  try {
+    S.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  } catch (e) {
+    const why = { NotAllowedError: '相機權限被拒絕。請在瀏覽器網址列的網站設定中允許相機，再重新整理。',
+                  NotFoundError: '找不到相機。', NotReadableError: '相機被其他 App 占用，請關閉其他使用相機的 App。',
+                  OverconstrainedError: '這支相機不支援要求的設定。' }[e.name];
+    return fail((why || '無法開啟相機') + `\n（${e.name}：${e.message}）`);
+  }
+  S.track = S.stream.getVideoTracks()[0];
+  const v = $('video'); v.srcObject = S.stream;
+  try { await v.play(); } catch (_) {}
 
-        function drawCountdown() {
-            ctx.font = "bold 150px Arial";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-            ctx.fillText(window.countdownValue, mainCanvas.width / 2, mainCanvas.height / 2);
-        }
+  // 【4-2a】閃光燈：先查 capabilities，再套用，最後讀 settings 確認真的開了
+  let torch;
+  const caps = S.track.getCapabilities ? S.track.getCapabilities() : null;
+  if (!caps) torch = '不支援（無 getCapabilities）';
+  else if (!caps.torch) torch = '❌ 此相機不支援';
+  else {
+    try {
+      await S.track.applyConstraints({ advanced: [{ torch: true }] });
+      const st = S.track.getSettings();
+      torch = st.torch === true ? '✅ 已開啟' : '⚠️ 已要求但未確認';
+    } catch (e) { torch = '❌ 開啟失敗：' + e.name; }
+  }
 
-        function drawRecordingStatus(time) {
-            const elapsed = (time - startTime) / 1000;
-            ctx.fillStyle = "#ff0055";
-            ctx.font = "bold 20px Arial";
-            ctx.textAlign = "center";
-            ctx.fillText(`REC ${elapsed.toFixed(1)}s`, mainCanvas.width / 2, mainCanvas.height - 100);
-            
-            if (Math.floor(time / 500) % 2 === 0) {
-                ctx.beginPath();
-                ctx.arc(mainCanvas.width / 2 - 60, mainCanvas.height - 106, 6, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
+  // 【4-2b】列出所有相機供切換（取得權限後 label 才有名稱）
+  await listCameras();
 
-        // --- 繪製圖表函數 (共用邏輯) ---
-        function drawChartCommon(canvas, data, xKey, yKey, title, color, yLabel) {
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            
-            const padding = { top: 25, right: 30, bottom: 25, left: 40 };
-            const chartWidth = canvas.width - padding.left - padding.right;
-            const chartHeight = canvas.height - padding.top - padding.bottom;
+  const st = S.track.getSettings();
+  S.useRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  S.tsField = null;
+  S.info = { torch, cam: S.track.label || '（無名稱）', w: st.width || v.videoWidth, h: st.height || v.videoHeight, ts: '判斷中' };
+  sendInfo();
 
-            if (data.length < 5) {
-                ctx.fillStyle = "#fff";
-                ctx.font = "14px Arial";
-                ctx.textAlign = "center";
-                ctx.fillText("數據不足", canvas.width/2, canvas.height/2);
-                return;
-            }
+  // 【4-2c】重設量測狀態並開始逐格取樣
+  Object.assign(S, { seq: 0, lastT: null, frameCount: 0, dupCount: 0, noTsCount: 0, raw: [], buf: [], nextCand: 0,
+                     lastPeakT: null, beats: [], bpm: null, view: [], batch: [], beatBatch: [], latest: null });
+  S.gen = (S.gen || 0) + 1;
+  S.running = true;
+  $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
+  sendStatus('started', '');
+  scheduleFrame();
+  clearInterval(S.batchTimer); S.batchTimer = setInterval(flushBatch, CFG.BATCH_MS);
+  clearTimeout(S.noFrameTimer);
+  S.noFrameTimer = setTimeout(() => { if (S.running && S.frameCount === 0) fail('相機已開啟，但 3 秒內沒有收到任何畫面。'); }, CFG.NO_FRAME_TIMEOUT_MS);
+  requestWakeLock();
+  setReason('');
+}
 
-            // 計算範圍
-            let vals = data.map(d => d[yKey]);
-            
-            // 排除極端值 (Smart Scaling)
-            let sortedVals = [...vals].sort((a,b)=>a-b);
-            let minVal = sortedVals[Math.floor(vals.length * 0.05)];
-            let maxVal = sortedVals[Math.floor(vals.length * 0.95)];
-            if(maxVal - minVal < 5) { // 避免範圍太小
-                let mid = (maxVal+minVal)/2;
-                maxVal = mid + 5;
-                minVal = mid - 5;
-            }
-            let valRange = maxVal - minVal;
+async function listCameras() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const sel = $('camSel'), cur = S.track && S.track.getSettings().deviceId;
+    sel.innerHTML = '';
+    devs.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId; o.textContent = d.label || ('相機 ' + (i + 1));
+      if (d.deviceId === cur) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.disabled = devs.length < 2;
+  } catch (_) {}
+}
 
-            let startTime = data[0][xKey];
-            let endTime = data[data.length-1][xKey];
-            let timeRange = endTime - startTime || 1;
+/** 每次開相機產生新的代號 gen；舊相機遺留的回呼代號不符就丟棄，避免兩條取樣迴圈並行 */
+function scheduleFrame() {
+  const v = $('video'), gen = S.gen;
+  if (S.useRVFC) v.requestVideoFrameCallback((now, meta) => { if (gen === S.gen) onFrame(now, meta); });
+  else requestAnimationFrame(now => { if (gen === S.gen) onFrame(now, null); });
+}
 
-            // 繪製背景線
-            ctx.strokeStyle = "rgba(255,255,255,0.1)";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            // X軸 & Y軸
-            ctx.moveTo(padding.left, padding.top);
-            ctx.lineTo(padding.left, canvas.height - padding.bottom);
-            ctx.lineTo(canvas.width - padding.right, canvas.height - padding.bottom);
-            ctx.stroke();
+/** 【4-3】每一格畫面：取時間戳 → 中央區域 RGB 平均 → 濾波 → 找波峰 */
+function onFrame(now, meta) {
+  if (!S.running) return;
+  const v = $('video');
 
-            // Y軸標籤
-            ctx.fillStyle = "#aaa";
-            ctx.font = "10px Arial";
-            ctx.textAlign = "right";
-            ctx.textBaseline = "middle";
-            for(let i=0; i<=3; i++) {
-                let norm = i/3;
-                let y = padding.top + chartHeight * (1-norm);
-                let val = minVal + valRange * norm;
-                ctx.fillText(Math.round(val), padding.left - 5, y);
-                // 橫線
-                ctx.beginPath();
-                ctx.strokeStyle = "rgba(255,255,255,0.05)";
-                ctx.moveTo(padding.left, y);
-                ctx.lineTo(canvas.width - padding.right, y);
-                ctx.stroke();
-            }
+  // 【4-3a】時間戳：第一格決定來源，之後固定使用同一來源（不混用）
+  if (S.tsField === null) {
+    S.tsField = (meta && Number.isFinite(meta.captureTime)) ? 'captureTime'
+              : (meta && Number.isFinite(meta.mediaTime)) ? 'mediaTime'
+              : S.useRVFC ? 'rVFC-now' : 'rAF';
+    S.info.ts = { captureTime: 'captureTime（相機擷取時間）', mediaTime: 'mediaTime（影格時間）',
+                  'rVFC-now': '畫面呈現時間（有 vsync 誤差）', rAF: 'rAF（可能重複取樣，幀率不準）' }[S.tsField];
+    sendInfo();
+  }
+  const t = S.tsField === 'captureTime' ? numOrNull(meta && meta.captureTime)
+          : S.tsField === 'mediaTime' ? (meta && Number.isFinite(meta.mediaTime) ? meta.mediaTime * 1000 : null)
+          : numOrNull(now);
 
-            // 繪製曲線
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(padding.left, padding.top, chartWidth, chartHeight);
-            ctx.clip();
+  if (t === null) S.noTsCount++;
+  else if (S.lastT !== null && t <= S.lastT) S.dupCount++;      // 同一格重複 → 略過
+  else if (v.videoWidth > 0) {
+    S.lastT = t; S.lastFrameAt = performance.now();
+    if (S.frameCount++ === 0) clearTimeout(S.noFrameTimer);
 
-            ctx.beginPath();
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            for (let i = 0; i < data.length; i++) {
-                let point = data[i];
-                let x = padding.left + ((point[xKey] - startTime) / timeRange) * chartWidth;
-                let y = (padding.top + chartHeight) - ((point[yKey] - minVal) / valRange) * chartHeight;
-                if (i === 0) ctx.moveTo(x, y);
-                else ctx.lineTo(x, y);
-            }
-            ctx.stroke();
-            ctx.restore();
+    // 【4-3b】中央 50% 區域縮成 32×32，算 RGB 平均（0–255）
+    const sw = v.videoWidth * CFG.ROI, sh = v.videoHeight * CFG.ROI;
+    S.ctx.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, CFG.ROI_PX, CFG.ROI_PX);
+    const d = S.ctx.getImageData(0, 0, CFG.ROI_PX, CFG.ROI_PX).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4; r /= n; g /= n; b /= n;
 
-            // 標題
-            ctx.fillStyle = color;
-            ctx.font = "bold 12px Arial";
-            ctx.textAlign = "left";
-            ctx.textBaseline = "top";
-            ctx.fillText(title, padding.left, 5);
-            
-            // X 軸時間 (結束點)
-            ctx.fillStyle = "#666";
-            ctx.textAlign = "right";
-            ctx.fillText(endTime.toFixed(1)+"s", canvas.width - padding.right, canvas.height - padding.bottom + 5);
-        }
+    // 【4-3c】濾波：f = −(平滑 − 基線)，取負號使「血量增加（變暗）」朝上
+    S.raw.push({ t, r });
+    while (S.raw.length && S.raw[0].t < t - 2000) S.raw.shift();
+    let sb = 0, nb = 0, ss = 0, ns = 0;
+    for (const p of S.raw) {
+      if (p.t >= t - CFG.BASE_MS) { sb += p.r; nb++; }
+      if (p.t >= t - CFG.SMOOTH_MS) { ss += p.r; ns++; }
+    }
+    const covered = fingerState(r, g) === 'covered';
+    const f = covered ? -(ss / ns - sb / nb) : null;   // 手指沒蓋好 → 波形值 null
 
-        function drawSignalChart() {
-            drawChartCommon(signalChart, rawSignalHistory, 't', 'val', '1. PPG 訊號波形 (物理變化)', '#00ffcc', '強度');
-        }
+    const seq = S.seq++;
+    S.latest = { r, g, b, covered };
+    S.batch.push([seq, +t.toFixed(2), +r.toFixed(2), +g.toFixed(2), +b.toFixed(2), f === null ? null : +f.toFixed(4)]);
+    S.view.push({ seq, t, f });
+    while (S.view.length && S.view[0].t < t - 5000) S.view.shift();
 
-        function drawBPMChart() {
-            // 需要過濾掉太短時間內的劇烈變化
-            drawChartCommon(bpmChart, sessionData, 'time', 'bpm', '2. 心率時序圖 (BPM)', '#ff0055', 'BPM');
-        }
+    if (covered) { S.buf.push({ t, f }); detectPeaks(t); }
+    else { S.buf = []; S.nextCand = 0; S.lastPeakT = null; }   // 中斷：下一拍重新起算（間隔 null）
+  }
+  scheduleFrame();
+}
 
-        // --- 產生綜合實驗報告圖片 ---
-        async function getReportBlob() {
-             const w = 400;
-             const h = 600; // 長條圖
-             const cvs = document.createElement('canvas');
-             cvs.width = w;
-             cvs.height = h;
-             const c = cvs.getContext('2d');
-             
-             // 1. 背景
-             c.fillStyle = "#000";
-             c.fillRect(0,0,w,h);
-             
-             // 2. 標題區
-             c.textAlign = "center";
-             c.fillStyle = "#fff";
-             c.font = "16px Arial";
-             c.fillText("臺中二中探究實作課程", w/2, 40);
-             
-             c.font = "bold 24px Arial";
-             c.fillStyle = "#00ffcc";
-             c.fillText("單元：心動時刻", w/2, 75);
-             
-             // 3. 結果區
-             c.fillStyle = "#fff";
-             c.font = "14px Arial";
-             c.fillText("平均心率", w/2, 120);
-             
-             const avgBPM = document.getElementById('final-avg-bpm').textContent;
-             c.font = "bold 60px Arial";
-             c.fillStyle = "#fff";
-             c.fillText(avgBPM, w/2, 180);
-             c.font = "14px Arial";
-             c.fillStyle = "#ff0055";
-             c.fillText("BPM", w/2, 210);
-             
-             // 4. 貼上圖表 1
-             c.drawImage(signalChart, 25, 240, 350, 150);
-             
-             // 5. 貼上圖表 2
-             c.drawImage(bpmChart, 25, 410, 350, 150);
-             
-             // 6. 頁尾
-             c.fillStyle = "#444";
-             c.font = "10px Arial";
-             c.fillText("Generated by PPG Physics App", w/2, 580);
-             
-             return new Promise(resolve => cvs.toBlob(resolve, 'image/png'));
-        }
+/** 【4-4】找波峰（延遲 0.2 s 判斷，確認是前後 0.2 s 的最大值） */
+function detectPeaks(tNow) {
+  const B = S.buf;
+  // 【4-4a】每一點的突出量：自己減去前 0.6 s 內的最低值
+  //        （手指壓力變化會讓整段波形上下偏移，用突出量判斷才不會漏抓）
+  const prom = B.map((p, i) => {
+    let lo = p.f;
+    for (let j = i - 1; j >= 0 && B[j].t >= p.t - CFG.PROM_MS; j--) if (B[j].f < lo) lo = B[j].f;
+    return p.f - lo;
+  });
+  const maxProm = Math.max(0, ...prom);
 
-        async function shareResult() {
-            try {
-                const blob = await getReportBlob();
-                const file = new File([blob], "heart_rate_report.png", { type: "image/png" });
-                const avgText = document.getElementById('final-avg-bpm').textContent;
+  while (S.nextCand < B.length - 1 && B[S.nextCand].t <= tNow - CFG.PEAK_HALF_MS) {
+    const c = S.nextCand++;
+    if (c < 1) continue;
+    const tc = B[c].t, yc = B[c].f;
+    if (maxProm < CFG.MIN_AMP || prom[c] < CFG.AMP_RATIO * maxProm) continue;
+    let isMax = true;
+    for (let j = c - 1; j >= 0 && B[j].t >= tc - CFG.PEAK_HALF_MS; j--) if (B[j].f > yc) { isMax = false; break; }
+    if (isMax) for (let j = c + 1; j < B.length && B[j].t <= tc + CFG.PEAK_HALF_MS; j++) if (B[j].f >= yc) { isMax = false; break; }
+    if (!isMax) continue;
+    if (S.lastPeakT !== null && tc - S.lastPeakT < CFG.REFRACTORY_MS) continue;
 
-                if (navigator.share && navigator.canShare({ files: [file] })) {
-                    await navigator.share({
-                        title: '心動時刻實驗報告',
-                        text: `臺中二中探究實作：我的平均心率為 ${avgText} BPM`,
-                        files: [file]
-                    });
-                } else {
-                    alert("分享功能不支援，將下載圖片。");
-                    downloadChartImage();
-                }
-            } catch (err) {
-                console.error("Share failed", err);
-            }
-        }
+    // 【4-4b】三點拋物線內插：頂點位置 x = (y0 − y2) / (2(y0 − 2y1 + y2))，單位為「格」
+    const y0 = B[c - 1].f, y2 = B[c + 1].f, den = y0 - 2 * yc + y2;
+    let tp = tc;
+    if (den < 0) { const off = 0.5 * (y0 - y2) / den; if (Math.abs(off) <= 1) tp = tc + off * (B[c + 1].t - B[c - 1].t) / 2; }
+    registerBeat(tp);
+  }
+  // 只保留最近 4 秒
+  let cut = 0; while (cut < B.length && B[cut].t < tNow - 4000) cut++;
+  if (cut) { B.splice(0, cut); S.nextCand = Math.max(0, S.nextCand - cut); }
+}
 
-        async function downloadChartImage() {
-            const blob = await getReportBlob();
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `Taichung2_HeartRate_${new Date().getTime()}.png`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        }
+/** 【4-5】記錄一拍：瞬時心率 = 60000 / 間隔(ms)；偏離中位數 > 30% 標為排除 */
+function registerBeat(tp) {
+  let ibi = null, inst = null, ok = false;
+  if (S.lastPeakT !== null) {
+    ibi = tp - S.lastPeakT; inst = 60000 / ibi; ok = true;
+    const recent = S.beats.filter(b => b.ok).slice(-5).map(b => b.ibi);
+    if (recent.length >= 3 && Math.abs(ibi - median(recent)) / median(recent) > CFG.OUTLIER) ok = false;
+  }
+  S.lastPeakT = tp;
+  const beat = { t: tp, ibi, inst, ok };
+  S.beats.push(beat);
+  while (S.beats.length && S.beats[0].t < tp - 12000) S.beats.shift();
+  // 粗估心率 = 60000 / 最近 10 個有效間隔的平均（不是瞬時心率的平均）
+  const valid = S.beats.filter(b => b.ok).slice(-10).map(b => b.ibi);
+  S.bpm = valid.length >= 3 ? 60000 / (valid.reduce((a, x) => a + x, 0) / valid.length) : null;
+  S.beatBatch.push([+tp.toFixed(2), ibi === null ? null : +ibi.toFixed(1), inst === null ? null : +inst.toFixed(1), ok ? 1 : 0]);
+}
 
-        function copyCSVData() {
-            if (sessionData.length === 0) {
-                alert("沒有足夠的數據");
-                return;
-            }
+function flushBatch() {
+  if (!S.batch.length && !S.beatBatch.length) return;
+  if (S.conn && S.conn.open) S.conn.send({ type: 'batch', s: S.batch, p: S.beatBatch, bpm: S.bpm === null ? null : +S.bpm.toFixed(1) });
+  S.batch = []; S.beatBatch = [];
+}
 
-            let csvContent = "Time(s),BPM\n";
-            sessionData.forEach(row => {
-                csvContent += `${row.time.toFixed(2)},${row.bpm}\n`;
-            });
+function stopStream() {
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());   // 關閉相機同時關閉閃光燈
+  S.stream = null; S.track = null; S.running = false;
+}
+function stopCamera() {
+  stopStream();
+  clearInterval(S.batchTimer); clearTimeout(S.noFrameTimer); flushBatch();
+  if (S.wakeLock) { S.wakeLock.release().catch(() => {}); S.wakeLock = null; }
+  $('btnStop').classList.add('hidden'); $('btnStart').classList.remove('hidden');
+  sendStatus('stopped', '手機已停止量測');
+}
+function fail(msg) { setReason(msg, 'err'); sendStatus('error', msg); }
+function sendStatus(state, reason) { if (S.conn && S.conn.open) S.conn.send({ type: 'status', state, reason: reason || '' }); }
+function sendInfo() { if (S.conn && S.conn.open) S.conn.send(Object.assign({ type: 'info' }, S.info)); }
 
-            navigator.clipboard.writeText(csvContent).then(() => {
-                const btn = document.getElementById('copy-csv-btn');
-                const originalText = btn.textContent;
-                btn.textContent = "已複製！";
-                setTimeout(() => btn.textContent = originalText, 2000);
-            }).catch(err => {
-                console.error('複製失敗: ', err);
-                alert("複製失敗，請嘗試分享圖片報告");
-            });
-        }
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try { S.wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+}
 
-    </script>
+function senderTick() {
+  const connected = S.conn && S.conn.open, fresh = performance.now() - S.lastFrameAt < CFG.STALE_MS;
+  setBadge(!connected ? 'waiting' : (S.running && fresh) ? 'sensing' : 'connected');
+}
+
+function senderRender() {
+  const L = S.latest;
+  $('txBpm').textContent = S.bpm === null ? (L ? 'null' : '—') : S.bpm.toFixed(0);
+  $('txFps').textContent = fpsOf(S.view.map(p => p.t));
+  $('txFinger').textContent = L ? fingerText(L.r, L.g) : '—';
+  $('txTorch').textContent = S.info.torch || '—';
+  drawWave($('txChart'), S.view, S.beats, S.lastT, 5000, false);
+  requestAnimationFrame(senderRender);
+}
+
+/* ==================================================================
+   【5】GAS 環境檢查（只在 GAS 版顯示）
+   ================================================================== */
+function gasChecks() {
+  // 【5-1】帳號：由 Code.gs 的 getUserEmail() 取得
+  if (window.google && google.script && google.script.run) {
+    google.script.run
+      .withSuccessHandler(e => $('gasEmail').textContent = e || '取不到（請檢查部署設定：執行身分、存取權）')
+      .withFailureHandler(err => $('gasEmail').textContent = '錯誤：' + err.message)
+      .getUserEmail();
+  }
+  // 【5-2】相機：確認 GAS 網頁裡能不能開相機（預期不能，所以手機頁放 GitHub Pages）
+  $('btnGasCam').onclick = async () => {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: true });
+      s.getTracks().forEach(t => t.stop());
+      $('gasCam').textContent = '✅ 可以開啟相機';
+    } catch (e) { $('gasCam').textContent = '❌ ' + e.name + '：' + e.message; }
+  };
+}
+
+boot();
+</script>
 </body>
 </html>
