@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>手機脈搏測量</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  button, select, summary, input:not([type="checkbox"],[type="radio"]) { min-height: 2.75rem; }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+  :root{
+    --bg:#eef1f7; --panel:#ffffff; --panel2:#f6f8fc; --ink:#16203a; --muted:#5d6a86;
+    --line:#d9e0ee; --accent:#e63b4e; --accent-ink:#ffffff; --teal:#0a9d78;
+    --scope:#0a1122; --scope-line:rgba(120,160,255,.16); --wave:#ff5a6a; --wave2:#2ee6a8;
+    --warn:#b96a00; --warn-bg:#fff3e0; --ok:#0a7a5c; --ok-bg:#e2f5ee; --bad:#c22e3f; --bad-bg:#fde8eb;
+    --shadow:0 10px 30px rgba(22,32,58,.10);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#080d1a; --panel:#111a2e; --panel2:#0d1526; --ink:#e8edf8; --muted:#97a5c2;
+      --line:#24314f; --accent:#ff4d5e; --teal:#2ee6a8;
+      --warn:#ffb35c; --warn-bg:#33240f; --ok:#4fe3b6; --ok-bg:#0d2c23; --bad:#ff8291; --bad-bg:#38141c;
+      --shadow:0 10px 30px rgba(0,0,0,.45);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+    line-height:1.55;}
+  .wrap{max-width:1180px;margin:0 auto;padding:14px 14px 40px}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+
+  /* top control bar */
+  .topbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px;box-shadow:var(--shadow)}
+  .seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;
+    padding:8px 18px;border-radius:999px;cursor:pointer;min-height:44px}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+  .pill{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);
+    border-radius:999px;padding:8px 14px;font-size:.9rem;font-weight:700;color:var(--muted)}
+  .dot{width:10px;height:10px;border-radius:50%;background:#9aa7bf;flex:none}
+  .pill.ok{color:var(--ok)} .pill.ok .dot{background:var(--teal);box-shadow:0 0 0 4px var(--ok-bg)}
+  .pill.bad{color:var(--bad)} .pill.bad .dot{background:var(--accent)}
+
+  .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:14px;align-items:start}
+  @media (max-width:880px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:16px}
+  .card h2{margin:0 0 10px;font-size:1.05rem;font-weight:900}
+  .card + .card{margin-top:14px}
+  .hint{color:var(--muted);font-size:.92rem}
+  .small{font-size:.85rem}
+
+  /* oscilloscope */
+  .scope{background:var(--scope);border-radius:18px;overflow:hidden;box-shadow:var(--shadow);color:#e8edf8}
+  .scope-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px 4px}
+  .who{font-weight:900;font-size:1.05rem;min-height:1.6em}
+  .who .sub{color:#93a5c9;font-weight:500;font-size:.85rem;margin-left:8px}
+  .status{font-size:.88rem;font-weight:700;color:#ffd166}
+  .status.good{color:#2ee6a8}.status.bad{color:#ff8291}
+  .wave-wrap{position:relative}
+  canvas#wave{display:block;width:100%;height:220px}
+  @media (max-width:560px){canvas#wave{height:180px}}
+  .cam-thumb{position:absolute;right:12px;top:8px;width:64px;height:64px;border-radius:12px;object-fit:cover;
+    border:2px solid rgba(255,255,255,.35);background:#000;display:none}
+  .cam-thumb.on{display:block}
+  .readout{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 22px;padding:2px 16px 14px}
+  .bpm-box{display:flex;align-items:center;gap:14px}
+  .heart{width:44px;height:44px;flex:none;transform-origin:center}
+  .heart path{fill:var(--wave)}
+  .heart.beat{animation:beat .38s ease-out}
+  @keyframes beat{0%{transform:scale(1)}30%{transform:scale(1.28)}100%{transform:scale(1)}}
+  @media (prefers-reduced-motion: reduce){.heart.beat{animation:none}}
+  .bpm-num{font-family:"IBM Plex Mono",monospace;font-size:4.6rem;line-height:1;font-weight:700;letter-spacing:-.02em}
+  .bpm-unit{color:#93a5c9;font-weight:700;padding-bottom:10px}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;margin-left:auto;padding-bottom:6px}
+  .stat{text-align:center;min-width:58px}
+  .stat .v{font-family:"IBM Plex Mono",monospace;font-size:1.35rem;font-weight:700}
+  .stat .k{color:#93a5c9;font-size:.78rem;font-weight:700}
+  .quality{display:flex;align-items:center;gap:8px;padding:0 16px 14px;color:#93a5c9;font-size:.85rem;font-weight:700}
+  .qbars{display:flex;gap:3px}
+  .qbars i{width:18px;height:8px;border-radius:3px;background:#26345a;display:block}
+  .qbars i.on{background:#2ee6a8}
+  .qbars i.on.mid{background:#ffd166}.qbars i.on.low{background:#ff5a6a}
+
+  /* actions */
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  .btn{font:inherit;font-weight:900;border-radius:14px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);padding:10px 18px;cursor:pointer;min-height:52px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;flex:1 1 180px;font-size:1.1rem}
+  .btn.primary.stop{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+  .btn.teal{background:var(--teal);border-color:var(--teal);color:#fff}
+  .btn[aria-pressed="true"]{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .msg{display:none;border-radius:12px;padding:10px 14px;margin-top:12px;font-size:.93rem;font-weight:500}
+  .msg.show{display:block}
+  .msg.ok{background:var(--ok-bg);color:var(--ok)}
+  .msg.warn{background:var(--warn-bg);color:var(--warn)}
+  .msg.bad{background:var(--bad-bg);color:var(--bad)}
+
+  .steps{margin:0;padding-left:1.3em}
+  .steps li{margin:6px 0}
+  .steps b{font-weight:900}
+  label.f{display:block;font-weight:800;font-size:.92rem;margin:12px 0 6px}
+  input[type="text"],input[type="url"]{width:100%;font:inherit;color:var(--ink);background:var(--panel2);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:48px}
+  input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .row .btn{flex:1 1 auto}
+
+  .records{list-style:none;margin:0;padding:0}
+  .records li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;
+    padding:10px 2px;border-bottom:1px solid var(--line)}
+  .records li:last-child{border-bottom:0}
+  .records .rbpm{font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:1.25rem;color:var(--accent)}
+  .records .rname{font-weight:900}
+  .records .rmeta{color:var(--muted);font-size:.85rem}
+  .empty{color:var(--muted);padding:8px 0}
+
+  details.setup summary{cursor:pointer;font-weight:900;font-size:1.02rem;padding:6px 0;min-height:44px;display:flex;align-items:center}
+  pre.code{background:var(--scope);color:#c9e7d8;border-radius:12px;padding:14px;overflow:auto;
+    font-family:"IBM Plex Mono",monospace;font-size:.76rem;line-height:1.5;max-height:340px;white-space:pre-wrap;word-break:break-word}
+  code.inline{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;
+    font-family:"IBM Plex Mono",monospace;font-size:.86em;word-break:break-all}
+  .foot{color:var(--muted);font-size:.85rem;margin-top:18px;text-align:center}
+  body[data-mode="measure"] .monitor-only{display:none!important}
+  body[data-mode="monitor"] .phone-only{display:none!important}
+</style>
+</head>
+<body data-mode="measure">
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="seg" role="group" aria-label="模式切換">
+      <button id="modeMeasure" aria-pressed="true">📱 手機測量</button>
+      <button id="modeMonitor" aria-pressed="false">💻 Chromebook 監看</button>
+    </div>
+    <span class="pill" id="connPill"><span class="dot"></span><span id="connText">尚未連接試算表</span></span>
+  </div>
+
+  <div class="layout">
+    <div>
+      <section class="scope" aria-label="脈搏波形與心率">
+        <div class="scope-head">
+          <div class="who"><span id="whoName">脈搏波形</span><span class="sub" id="whoSub"></span></div>
+          <div class="status" id="statusText">尚未開始</div>
+        </div>
+        <div class="wave-wrap">
+          <canvas id="wave" width="900" height="220"></canvas>
+          <video class="cam-thumb" id="camPreview" playsinline muted autoplay aria-label="鏡頭預覽"></video>
+        </div>
+        <div class="readout">
+          <div class="bpm-box">
+            <svg class="heart" id="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            <div class="bpm-num" id="bpmNum">--</div>
+            <div class="bpm-unit">BPM<br>每分鐘心跳</div>
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="v" id="statAvg">--</div><div class="k">平均</div></div>
+            <div class="stat"><div class="v" id="statMin">--</div><div class="k">最低</div></div>
+            <div class="stat"><div class="v" id="statMax">--</div><div class="k">最高</div></div>
+            <div class="stat"><div class="v" id="statTime">0:00</div><div class="k">測量時間</div></div>
+          </div>
+        </div>
+        <div class="quality">訊號品質
+          <span class="qbars" id="qbars"><i></i><i></i><i></i><i></i><i></i></span>
+          <span id="qualityText">—</span>
+          <span style="margin-left:auto" id="torchText"></span>
+        </div>
+      </section>
+
+      <div class="actions phone-only">
+        <button class="btn primary" id="startBtn">▶ 開始測量</button>
+        <button class="btn" id="demoBtn" aria-pressed="false">示範訊號</button>
+        <button class="btn teal" id="saveBtn" disabled>儲存到試算表</button>
+      </div>
+      <div class="actions monitor-only">
+        <button class="btn primary" id="pollBtn">▶ 開始接收即時數據</button>
+        <button class="btn" id="refreshRecordsBtn">更新紀錄</button>
+      </div>
+      <div class="msg" id="msg" role="status"></div>
+
+      <section class="card phone-only" style="margin-top:14px">
+        <h2>怎麼測</h2>
+        <ol class="steps">
+          <li>按「開始測量」，允許使用<b>相機</b>。閃光燈會自動開啟（Android Chrome 支援；<b>iPhone 的 Safari 無法用網頁開閃光燈</b>，請先從控制中心手動開手電筒，或改用 Android 手機）。</li>
+          <li>用<b>食指指腹輕輕壓住後鏡頭＋閃光燈</b>，完全蓋住、不要漏光，也不要太用力（太用力會壓住血流）。畫面應該是一片紅。</li>
+          <li>保持不動約 <b>20–30 秒</b>，等波形規律、心率穩定後，按「儲存到試算表」。</li>
+        </ol>
+        <p class="hint small">若在 App 內無法開啟鏡頭，請改用手機瀏覽器（Chrome / Safari）開啟本頁，並允許相機權限。沒有手指可測時，可先開「示範訊號」測試波形與 Chromebook 同步是否正常（示範數據會標明來源，不會混進真實紀錄）。</p>
+      </section>
+
+      <section class="card monitor-only" style="margin-top:14px">
+        <h2>監看模式</h2>
+        <p class="hint" style="margin:0">在 Chromebook 上貼上與手機相同的試算表連接網址（右側欄位），按「開始接收即時數據」，就能即時看到手機傳來的波形與心率。手機測量並儲存後，紀錄也會出現在右側清單。</p>
+      </section>
+    </div>
+
+    <aside>
+      <section class="card">
+        <h2>連接 Google 試算表</h2>
+        <label class="f phone-only" for="nameInput">姓名 / 座號（會跟著數據一起傳送）</label>
+        <input class="phone-only" type="text" id="nameInput" placeholder="例如：王小明 12號" autocomplete="off">
+        <label class="f" for="apiInput">Apps Script 網頁應用程式網址</label>
+        <input type="url" id="apiInput" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <button class="btn" id="testBtn">測試連接</button>
+        </div>
+        <p class="hint small">手機與 Chromebook 貼上<b>同一個網址</b>即可同步。還沒有網址？照下方「第一次設定」做一次就好，約 3 分鐘。網址只存在這個分頁，關閉後需重新貼上——建議把網址存在試算表或筆記裡方便複製。</p>
+      </section>
+
+      <section class="card">
+        <h2>測量紀錄</h2>
+        <ul class="records" id="recordsList"></ul>
+        <div class="empty" id="recordsEmpty">尚無紀錄。測量完成並儲存後會出現在這裡。</div>
+        <div class="row">
+          <button class="btn" id="csvBtn">下載 CSV</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <details class="setup" id="setupDetails">
+          <summary>第一次設定：建立試算表後台</summary>
+          <ol class="steps">
+            <li>到 Google 試算表新建一份試算表，取名例如「脈搏測量紀錄」。</li>
+            <li>上方選單 <b>擴充功能 → Apps Script</b>，把編輯器裡原有的程式碼全部刪掉，貼上下方程式碼，按儲存。</li>
+            <li>右上角 <b>部署 → 新增部署作業</b>，類型選「網頁應用程式」。</li>
+            <li>「執行身分」選<b>我</b>；「誰可以存取」選<b>任何人</b>，按部署，依指示授權（會出現未驗證警告，選進階 → 前往專案）。</li>
+            <li>複製產生的<b>網頁應用程式網址</b>（結尾是 <code class="inline">/exec</code>），貼到上方欄位，按「測試連接」。</li>
+            <li>之後手機選「手機測量」、Chromebook 選「Chromebook 監看」，兩邊貼同一個網址即可。紀錄會自動寫進試算表的「測量紀錄」工作表。</li>
+          </ol>
+          <p class="hint small">注意：知道這個網址的人就能寫入數據，課堂使用沒問題，但不要公開張貼。</p>
+          <div class="row"><button class="btn" id="copyCodeBtn">複製 Apps Script 程式碼</button></div>
+          <pre class="code" id="gasCode">// 手機脈搏測量 — Google 試算表後台
+// 貼到 試算表 → 擴充功能 → Apps Script，部署為網頁應用程式
+// 執行身分：我 ／ 誰可以存取：任何人
+
+var LIVE_SHEET = '即時數據';
+var RECORD_SHEET = '測量紀錄';
+var HEADERS = ['時間', '姓名/座號', '平均心率(BPM)', '最低(BPM)',
+               '最高(BPM)', '測量秒數', '訊號品質', '來源', '紀錄ID'];
+
+function sheet_(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  return sh;
+}
+
+function json_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  var action = (e &amp;&amp; e.parameter &amp;&amp; e.parameter.action) || 'ping';
+  if (action === 'live') {
+    var v = sheet_(LIVE_SHEET).getRange('A1').getValue();
+    return json_({ ok: true, live: v ? JSON.parse(v) : null });
+  }
+  if (action === 'records') {
+    var sh = sheet_(RECORD_SHEET);
+    var last = sh.getLastRow();
+    var rows = [];
+    if (last &gt; 1) {
+      var n = Math.min(20, last - 1);
+      var data = sh.getRange(last - n + 1, 1, n, HEADERS.length).getValues();
+      rows = data.reverse().map(function (r) {
+        return {
+          time: r[0] instanceof Date ? r[0].toISOString() : String(r[0]),
+          name: r[1], avg: r[2], min: r[3], max: r[4],
+          seconds: r[5], quality: r[6], source: r[7]
+        };
+      });
+    }
+    return json_({ ok: true, records: rows });
+  }
+  return json_({ ok: true, app: 'pulse', time: new Date().toISOString() });
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var body = JSON.parse(e.postData.contents);
+    if (body.type === 'live') {
+      var live = sheet_(LIVE_SHEET);
+      live.getRange('A1').setValue(JSON.stringify(body.data));
+      live.getRange('B1').setValue(new Date());
+      return json_({ ok: true });
+    }
+    if (body.type === 'record') {
+      var sh = sheet_(RECORD_SHEET);
+      if (sh.getLastRow() === 0) sh.appendRow(HEADERS);
+      // 避免同一筆重複寫入
+      if (body.id &amp;&amp; sh.getLastRow() &gt; 1) {
+        var ids = sh.getRange(2, HEADERS.length, sh.getLastRow() - 1, 1).getValues();
+        for (var i = 0; i &lt; ids.length; i++) {
+          if (ids[i][0] === body.id) return json_({ ok: true, duplicate: true });
+        }
+      }
+      sh.appendRow([
+        new Date(), body.name || '', body.avg, body.min, body.max,
+        body.seconds, body.quality, body.source || '手機鏡頭', body.id || ''
+      ]);
+      return json_({ ok: true });
+    }
+    return json_({ ok: false, error: 'unknown type' });
+  } finally {
+    lock.releaseLock();
+  }
+}</pre>
+        </details>
+      </section>
+    </aside>
+  </div>
+
+  <p class="foot">本工具以手機鏡頭偵測指尖血流造成的亮度變化（光體積變化描記法 PPG），供課堂教學與實驗使用，不是醫療器材，數值不能取代醫療量測。</p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var els = {
+    modeMeasure:$("modeMeasure"), modeMonitor:$("modeMonitor"),
+    connPill:$("connPill"), connText:$("connText"),
+    whoName:$("whoName"), whoSub:$("whoSub"), status:$("statusText"),
+    wave:$("wave"), cam:$("camPreview"), heart:$("heart"),
+    bpm:$("bpmNum"), avg:$("statAvg"), min:$("statMin"), max:$("statMax"), time:$("statTime"),
+    qbars:$("qbars"), qtext:$("qualityText"), torch:$("torchText"),
+    start:$("startBtn"), demo:$("demoBtn"), save:$("saveBtn"),
+    poll:$("pollBtn"), refreshRec:$("refreshRecordsBtn"),
+    msg:$("msg"), name:$("nameInput"), api:$("apiInput"), test:$("testBtn"),
+    records:$("recordsList"), recordsEmpty:$("recordsEmpty"), csv:$("csvBtn"),
+    copyCode:$("copyCodeBtn"), gasCode:$("gasCode")
+  };
+
+  var state = {
+    mode:"measure",
+    measuring:false, demo:false, demoPhase:0, demoBpm:72,
+    stream:null, track:null, raf:0, lastSample:0,
+    startAt:0, savedThisSession:false,
+    slowEMA:null, fastEMA:null, lastT:0,
+    points:[],            // {t, y} normalized waveform
+    peaks:[], intervals:[], bpm:null, quality:0,
+    armed:false, peakCand:null, lastPeakT:0, recentAmp:0,
+    finger:false, lightOk:false, rawMean:0,
+    readings:[], qualitySum:0, qualityN:0,
+    lastLiveSent:0, liveTimer:0,
+    polling:false, pollTimer:0, recTimer:0, remoteWave:[], remoteAt:0,
+    sessionRecords:[], remoteRecords:[]
+  };
+
+  /* ---------- helpers ---------- */
+  function now(){ return performance.now(); }
+  function fmtTime(sec){ sec=Math.max(0,Math.floor(sec)); return Math.floor(sec/60)+":"+("0"+(sec%60)).slice(-2); }
+  function median(a){ if(!a.length) return null; var s=a.slice().sort(function(x,y){return x-y;});
+    return s[Math.floor(s.length/2)]; }
+  function showMsg(text, kind){
+    els.msg.textContent=text; els.msg.className="msg show "+(kind||"ok");
+  }
+  function hideMsg(){ els.msg.className="msg"; }
+  function apiUrl(){ return els.api.value.trim(); }
+  function setConn(text, kind){
+    els.connText.textContent=text;
+    els.connPill.className="pill"+(kind?" "+kind:"");
+  }
+  function setStatus(text, kind){
+    els.status.textContent=text;
+    els.status.className="status"+(kind?" "+kind:"");
+  }
+  function beat(){
+    els.heart.classList.remove("beat"); void els.heart.offsetWidth;
+    els.heart.classList.add("beat");
+  }
+
+  /* ---------- waveform drawing ---------- */
+  var ctx = els.wave.getContext("2d");
+  function drawWave(){
+    var c=els.wave, dpr=window.devicePixelRatio||1;
+    var w=c.clientWidth, h=c.clientHeight;
+    if(c.width!==Math.round(w*dpr)){ c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); }
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    ctx.strokeStyle="rgba(120,160,255,.16)"; ctx.lineWidth=1;
+    for(var gx=0; gx<=w; gx+=w/14){ ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,h); ctx.stroke(); }
+    for(var gy=0; gy<=h; gy+=h/6){ ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(w,gy); ctx.stroke(); }
+    var mid=h*0.55, amp=h*0.38;
+    ctx.strokeStyle="rgba(120,160,255,.35)";
+    ctx.beginPath(); ctx.moveTo(0,mid); ctx.lineTo(w,mid); ctx.stroke();
+
+    var pts=null;
+    if(state.mode==="monitor"){
+      if(state.remoteWave.length>1) pts=state.remoteWave.map(function(y,i,arr){
+        return {x:i/(arr.length-1), y:y}; });
+    } else if(state.points.length>1){
+      var tEnd=now(), span=7000;
+      pts=[];
+      for(var i=0;i<state.points.length;i++){
+        var p=state.points[i], x=1-(tEnd-p.t)/span;
+        if(x>=0) pts.push({x:x,y:p.y});
+      }
+    }
+    if(!pts || pts.length<2){
+      ctx.fillStyle="rgba(147,165,201,.8)";
+      ctx.font="700 15px 'Noto Sans TC',sans-serif"; ctx.textAlign="center";
+      ctx.fillText(state.mode==="monitor" ? "等待手機傳送數據…" : "按「開始測量」後波形會出現在這裡", w/2, mid-14);
+      return;
+    }
+    ctx.beginPath();
+    pts.forEach(function(p,i){
+      var x=p.x*w, y=mid-Math.max(-1.15,Math.min(1.15,p.y))*amp;
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle="#ff5a6a"; ctx.lineWidth=2.6; ctx.lineJoin="round";
+    ctx.shadowColor="rgba(255,90,106,.65)"; ctx.shadowBlur=9;
+    ctx.stroke(); ctx.shadowBlur=0;
+    var last=pts[pts.length-1];
+    ctx.fillStyle="#ffd166";
+    ctx.beginPath();
+    ctx.arc(last.x*w, mid-Math.max(-1.15,Math.min(1.15,last.y))*amp, 4, 0, Math.PI*2);
+    ctx.fill();
+  }
+  (function loop(){ drawWave(); requestAnimationFrame(loop); })();
+
+  /* ---------- PPG signal processing ---------- */
+  function resetSignal(){
+    state.slowEMA=null; state.fastEMA=null; state.lastT=0;
+    state.points=[]; state.peaks=[]; state.intervals=[]; state.bpm=null;
+    state.quality=0; state.armed=false; state.peakCand=null; state.lastPeakT=0;
+    state.recentAmp=0; state.readings=[]; state.qualitySum=0; state.qualityN=0;
+    state.savedThisSession=false;
+    updateReadout(0);
+  }
+
+  function pushSample(t, value, finger, lightOk){
+    if(state.slowEMA===null){ state.slowEMA=value; state.fastEMA=value; state.lastT=t; }
+    var dt=Math.min(0.2, Math.max(0.005,(t-state.lastT)/1000)); state.lastT=t;
+    var aSlow=1-Math.exp(-dt/1.1), aFast=1-Math.exp(-dt/0.07);
+    state.slowEMA += aSlow*(value-state.slowEMA);
+    state.fastEMA += aFast*(value-state.fastEMA);
+    var sig = state.fastEMA - state.slowEMA;   // band-passed pulse signal
+
+    // rolling amplitude estimate (decays slowly)
+    state.recentAmp = Math.max(Math.abs(sig), state.recentAmp*Math.exp(-dt/2.5));
+    var amp = Math.max(state.recentAmp, 0.001);
+    var y = sig/amp;
+    state.points.push({t:t, y:y});
+    while(state.points.length && t-state.points[0].t>9000) state.points.shift();
+
+    state.finger=finger; state.lightOk=lightOk; state.rawMean=value;
+
+    // peak detection with hysteresis + refractory period
+    var medInt = median(state.intervals.slice(-6));
+    var refractory = medInt ? Math.max(340, medInt*0.55) : 380;
+    var hi = 0.42*amp, lo = 0.12*amp;
+    var ampOk = amp > 0.22;                     // absolute noise floor (0-255 scale)
+    if(finger && ampOk){
+      if(!state.armed && sig>hi && t-state.lastPeakT>refractory){
+        state.armed=true; state.peakCand={t:t, v:sig};
+      } else if(state.armed){
+        if(sig>state.peakCand.v) state.peakCand={t:t, v:sig};
+        if(sig<lo || t-state.peakCand.t>450){
+          registerPeak(state.peakCand.t);
+          state.armed=false; state.peakCand=null;
+        }
+      }
+    } else { state.armed=false; state.peakCand=null; }
+
+    updateQuality(amp);
+  }
+
+  function registerPeak(t){
+    if(state.lastPeakT){
+      var interval=t-state.lastPeakT;
+      if(interval>=333 && interval<=1500){       // 40–180 BPM
+        state.intervals.push(interval);
+        if(state.intervals.length>14) state.intervals.shift();
+        var med=median(state.intervals.slice(-8));
+        if(med){
+          state.bpm=Math.round(60000/med);
+          if(state.quality>=35 && t-state.startAt>4000) state.readings.push(state.bpm);
+        }
+      }
+    }
+    state.lastPeakT=t;
+    beat();
+  }
+
+  function updateQuality(amp){
+    var q=0;
+    if(state.finger){
+      q+=30;
+      if(state.lightOk) q+=15;
+      if(amp>0.6) q+=20; else if(amp>0.3) q+=10;
+      var recent=state.intervals.slice(-6);
+      if(recent.length>=3){
+        var m=recent.reduce(function(a,b){return a+b;},0)/recent.length;
+        var sd=Math.sqrt(recent.reduce(function(a,b){return a+(b-m)*(b-m);},0)/recent.length);
+        var cv=sd/m;
+        if(cv<0.06) q+=35; else if(cv<0.12) q+=24; else if(cv<0.2) q+=12;
+      }
+    }
+    state.quality=Math.min(100,q);
+    if(state.measuring && state.bpm){ state.qualitySum+=state.quality; state.qualityN++; }
+  }
+
+  function stats(){
+    if(!state.readings.length) return {avg:null,min:null,max:null};
+    var sum=state.readings.reduce(function(a,b){return a+b;},0);
+    return {
+      avg:Math.round(sum/state.readings.length),
+      min:Math.min.apply(null,state.readings),
+      max:Math.max.apply(null,state.readings)
+    };
+  }
+
+  function updateReadout(elapsedSec){
+    els.bpm.textContent = state.bpm ? state.bpm : "--";
+    var s=stats();
+    els.avg.textContent = s.avg||"--";
+    els.min.textContent = s.min||"--";
+    els.max.textContent = s.max||"--";
+    els.time.textContent = fmtTime(elapsedSec);
+    var bars=els.qbars.children, lit=Math.round(state.quality/20);
+    for(var i=0;i<bars.length;i++){
+      bars[i].className = i<lit ? ("on"+(state.quality<40?" low":state.quality<70?" mid":"")) : "";
+    }
+    els.qtext.textContent = !state.measuring && state.mode==="measure" ? "—" :
+      state.quality>=70 ? "良好 "+state.quality+"%" :
+      state.quality>=40 ? "普通 "+state.quality+"%" :
+      state.quality>0 ? "偏弱 "+state.quality+"%" : "無訊號";
+    els.save.disabled = !(s.avg && elapsedSec>=10 && !state.savedThisSession);
+  }
+
+  /* ---------- camera ---------- */
+  var sampleCanvas=document.createElement("canvas");
+  sampleCanvas.width=48; sampleCanvas.height=48;
+  var sctx=sampleCanvas.getContext("2d",{willReadFrequently:true});
+
+  function cameraFrame(){
+    if(!state.measuring || state.demo) return;
+    state.raf=requestAnimationFrame(cameraFrame);
+    var t=now();
+    if(t-state.lastSample<33) return;
+    state.lastSample=t;
+    var v=els.cam;
+    if(v.readyState<2) return;
+    sctx.drawImage(v,0,0,48,48);
+    var data;
+    try{ data=sctx.getImageData(0,0,48,48).data; }catch(e){ return; }
+    var r=0,g=0,b=0,n=48*48;
+    for(var i=0;i<data.length;i+=4){ r+=data[i]; g+=data[i+1]; b+=data[i+2]; }
+    r/=n; g/=n; b/=n;
+    var finger = r>35 && r>g*1.28 && r>b*1.35;
+    var lightOk = r>85;
+    var value = 0.65*g + 0.35*r;    // green carries pulse, red adds SNR
+    pushSample(t, value, finger, lightOk);
+    tickStatus(t);
+  }
+
+  function demoFrame(){
+    if(!state.measuring || !state.demo) return;
+    state.raf=requestAnimationFrame(demoFrame);
+    var t=now();
+    if(t-state.lastSample<33) return;
+    var dt=(t-state.lastSample)/1000; state.lastSample=t;
+    state.demoBpm = 72 + 5*Math.sin(t/9000);
+    state.demoPhase += dt*state.demoBpm/60;
+    var ph=state.demoPhase%1;
+    var pulse = Math.exp(-Math.pow((ph-0.14)/0.07,2))
+              + 0.32*Math.exp(-Math.pow((ph-0.38)/0.06,2))
+              - 0.12*Math.exp(-Math.pow((ph-0.62)/0.12,2));
+    var value = 120 + pulse*7 + (Math.random()-0.5)*0.5;
+    pushSample(t, value, true, true);
+    tickStatus(t);
+  }
+
+  function tickStatus(t){
+    var elapsed=(t-state.startAt)/1000;
+    updateReadout(elapsed);
+    if(state.demo){
+      setStatus(state.bpm ? "示範訊號傳送中" : "示範訊號啟動中…","good");
+    } else if(!state.finger){
+      setStatus("請用手指完全蓋住鏡頭與閃光燈","bad");
+    } else if(!state.lightOk){
+      setStatus("手指已就位，但光線偏暗——請確認閃光燈有亮","bad");
+    } else if(!state.bpm){
+      setStatus("偵測到手指，正在尋找脈搏…");
+    } else if(state.quality>=70){
+      setStatus("訊號良好，保持不動","good");
+    } else {
+      setStatus("測量中，手指輕壓不要太用力");
+    }
+    maybeSendLive(t);
+  }
+
+  async function startMeasure(){
+    hideMsg();
+    resetSignal();
+    state.startAt=now(); state.lastSample=0;
+    els.whoName.textContent = els.name.value.trim() || "脈搏波形";
+    els.whoSub.textContent = state.demo ? "示範訊號" : "手機鏡頭測量中";
+    if(state.demo){
+      state.measuring=true;
+      els.torch.textContent="";
+      setStartUI(true);
+      demoFrame();
+      return;
+    }
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showMsg("這個瀏覽器不支援相機存取。請用手機的 Chrome 或 Safari 開啟本頁，或先用「示範訊號」測試同步功能。","bad");
+      return;
+    }
+    try{
+      state.stream=await navigator.mediaDevices.getUserMedia({
+        video:{ facingMode:{ideal:"environment"},
+                width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:30} },
+        audio:false
+      });
+    }catch(e){
+      showMsg("無法開啟相機（"+(e.name||e.message||"權限被拒")+"）。請允許相機權限；若在 App 內被擋住，請改用手機瀏覽器開啟本頁。","bad");
+      return;
+    }
+    state.track=state.stream.getVideoTracks()[0];
+    els.cam.srcObject=state.stream;
+    els.cam.classList.add("on");
+    try{ await els.cam.play(); }catch(e){}
+    // torch (flashlight) — Android Chrome supports, iOS Safari does not
+    var torchOn=false;
+    try{
+      var caps=state.track.getCapabilities ? state.track.getCapabilities() : {};
+      if(caps.torch){
+        await state.track.applyConstraints({advanced:[{torch:true}]});
+        torchOn=true;
+      }
+    }catch(e){}
+    els.torch.textContent = torchOn ? "🔦 閃光燈已開啟" : "閃光燈需手動開啟（iPhone 請用控制中心手電筒）";
+    state.measuring=true;
+    setStartUI(true);
+    setStatus("請用手指完全蓋住鏡頭與閃光燈","bad");
+    cameraFrame();
+  }
+
+  function stopMeasure(sendFinal){
+    var wasMeasuring=state.measuring;
+    state.measuring=false;
+    cancelAnimationFrame(state.raf);
+    if(state.stream){ state.stream.getTracks().forEach(function(tr){tr.stop();}); }
+    state.stream=null; state.track=null;
+    els.cam.srcObject=null; els.cam.classList.remove("on");
+    setStartUI(false);
+    var elapsed=state.startAt ? (now()-state.startAt)/1000 : 0;
+    updateReadout(elapsed);
+    var s=stats();
+    if(wasMeasuring){
+      setStatus(s.avg ? "測量完成，平均 "+s.avg+" BPM" : "已停止", s.avg?"good":"");
+      if(s.avg && elapsed>=10 && !state.savedThisSession)
+        showMsg("測量完成：平均 "+s.avg+" BPM（"+s.min+"–"+s.max+"），共 "+Math.round(elapsed)+" 秒。按「儲存到試算表」寫入紀錄。","ok");
+      if(sendFinal!==false) sendLive(true);
+    }
+  }
+
+  function setStartUI(on){
+    els.start.textContent = on ? "■ 停止測量" : "▶ 開始測量";
+    els.start.classList.toggle("stop", on);
+  }
+
+  /* ---------- Google Sheets sync ---------- */
+  function postToSheet(payload){
+    var url=apiUrl();
+    if(!url) return Promise.reject(new Error("no-url"));
+    return fetch(url,{
+      method:"POST",
+      headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body:JSON.stringify(payload)
+    }).then(function(res){ return res.json(); })
+    .catch(function(){
+      // Apps Script sometimes blocks reading the POST response (CORS);
+      // retry fire-and-forget. Records carry an ID so the sheet dedupes.
+      return fetch(url,{
+        method:"POST", mode:"no-cors",
+        headers:{"Content-Type":"text/plain;charset=utf-8"},
+        body:JSON.stringify(payload)
+      }).then(function(){ return {ok:true, unconfirmed:true}; });
+    });
+  }
+  function getFromSheet(action){
+    var url=apiUrl();
+    if(!url) return Promise.reject(new Error("no-url"));
+    var sep=url.indexOf("?")>=0?"&":"?";
+    return fetch(url+sep+"action="+action+"&t="+Date.now())
+      .then(function(res){ return res.json(); });
+  }
+
+  function livePayload(finalStop){
+    var s=stats();
+    var wave=state.points.slice(-110).map(function(p){ return Math.round(p.y*1000)/1000; });
+    return { type:"live", data:{
+      name: els.name.value.trim()||"未命名",
+      bpm: finalStop?null:state.bpm,
+      avg:s.avg, min:s.min, max:s.max,
+      quality:state.quality,
+      seconds: state.startAt?Math.round((now()-state.startAt)/1000):0,
+      measuring: !!state.measuring && !finalStop,
+      source: state.demo?"示範訊號":"手機鏡頭",
+      wave: wave,
+      ts: Date.now()
+    }};
+  }
+  function maybeSendLive(t){
+    if(!apiUrl() || t-state.lastLiveSent<800) return;
+    state.lastLiveSent=t;
+    sendLive(false);
+  }
+  function sendLive(finalStop){
+    if(!apiUrl()) return;
+    postToSheet(livePayload(finalStop)).then(function(){
+      setConn("已連接試算表・即時同步中","ok");
+    }).catch(function(){
+      setConn("同步失敗，請檢查網址","bad");
+    });
+  }
+
+  function saveRecord(){
+    var s=stats();
+    var elapsed=Math.round((now()-state.startAt)/1000);
+    if(!s.avg){ showMsg("還沒有穩定的心率數據，請先測量至少 10 秒。","warn"); return; }
+    var record={
+      time:new Date().toISOString(),
+      name:els.name.value.trim()||"未命名",
+      avg:s.avg, min:s.min, max:s.max, seconds:elapsed,
+      quality: state.qualityN?Math.round(state.qualitySum/state.qualityN):state.quality,
+      source: state.demo?"示範訊號":"手機鏡頭"
+    };
+    if(!apiUrl()){
+      state.sessionRecords.unshift(record); renderRecords();
+      state.savedThisSession=true; updateReadout(elapsed);
+      showMsg("尚未設定試算表網址，紀錄先留在本頁清單，可下載 CSV。照下方「第一次設定」連接後即可自動存入 Google 試算表。","warn");
+      return;
+    }
+    els.save.disabled=true;
+    postToSheet({
+      type:"record",
+      id:"r"+Date.now()+"-"+Math.random().toString(36).slice(2,8),
+      name:record.name, avg:record.avg, min:record.min, max:record.max,
+      seconds:record.seconds, quality:record.quality, source:record.source
+    }).then(function(res){
+      state.sessionRecords.unshift(record); renderRecords();
+      state.savedThisSession=true; updateReadout(elapsed);
+      setConn("已連接試算表","ok");
+      showMsg(res && res.unconfirmed
+        ? "已送出到試算表（瀏覽器無法讀取回覆，請到試算表「測量紀錄」工作表確認）。"
+        : "已儲存到 Google 試算表「測量紀錄」："+record.name+" 平均 "+record.avg+" BPM。","ok");
+    }).catch(function(){
+      els.save.disabled=false;
+      setConn("連接失敗","bad");
+      showMsg("儲存失敗，請確認網址正確、部署存取權為「任何人」，再按「測試連接」。","bad");
+    });
+  }
+
+  /* ---------- monitor mode ---------- */
+  function pollLive(){
+    getFromSheet("live").then(function(res){
+      setConn("已連接試算表・接收中","ok");
+      var d=res && res.live;
+      if(!d){ setStatus("已連接，等待手機開始測量…"); return; }
+      var ageSec=(Date.now()-(d.ts||0))/1000;
+      state.remoteWave=Array.isArray(d.wave)?d.wave:[];
+      els.whoName.textContent=d.name||"脈搏波形";
+      els.whoSub.textContent=(d.source||"")+(d.measuring?"・測量中":"・已停止");
+      els.bpm.textContent=d.bpm||"--";
+      els.avg.textContent=d.avg||"--";
+      els.min.textContent=d.min||"--";
+      els.max.textContent=d.max||"--";
+      els.time.textContent=fmtTime(d.seconds||0);
+      state.quality=d.quality||0;
+      var bars=els.qbars.children, lit=Math.round(state.quality/20);
+      for(var i=0;i<bars.length;i++)
+        bars[i].className=i<lit?("on"+(state.quality<40?" low":state.quality<70?" mid":"")):"";
+      els.qtext.textContent=state.quality?state.quality+"%":"—";
+      if(ageSec>5) setStatus("數據已 "+Math.round(ageSec)+" 秒未更新（手機可能已停止）","bad");
+      else if(d.measuring) setStatus("即時接收中","good");
+      else setStatus("手機已停止測量");
+      if(d.bpm && ageSec<=5) beat();
+    }).catch(function(){
+      setConn("連接失敗，請檢查網址","bad");
+      setStatus("無法連到試算表後台","bad");
+    });
+  }
+  function fetchRecords(){
+    if(!apiUrl()) return;
+    getFromSheet("records").then(function(res){
+      if(res && Array.isArray(res.records)){ state.remoteRecords=res.records; renderRecords(); }
+    }).catch(function(){});
+  }
+  function setPolling(on){
+    state.polling=on;
+    els.poll.textContent=on?"■ 停止接收":"▶ 開始接收即時數據";
+    els.poll.classList.toggle("stop",on);
+    clearInterval(state.pollTimer); clearInterval(state.recTimer);
+    if(on){
+      if(!apiUrl()){
+        showMsg("請先在右側貼上 Apps Script 網址（與手機相同），再開始接收。第一次使用請看「第一次設定」。","warn");
+        state.polling=false; els.poll.textContent="▶ 開始接收即時數據";
+        els.poll.classList.remove("stop");
+        return;
+      }
+      hideMsg(); pollLive(); fetchRecords();
+      state.pollTimer=setInterval(pollLive,1000);
+      state.recTimer=setInterval(fetchRecords,6000);
+    } else setStatus("已停止接收");
+  }
+
+  /* ---------- records list / CSV ---------- */
+  function currentRecords(){
+    return state.mode==="monitor" && state.remoteRecords.length
+      ? state.remoteRecords : state.sessionRecords;
+  }
+  function renderRecords(){
+    var list=currentRecords();
+    els.records.innerHTML="";
+    els.recordsEmpty.style.display=list.length?"none":"block";
+    list.forEach(function(r){
+      var li=document.createElement("li");
+      var when=r.time?new Date(r.time):null;
+      var whenTxt=when&&!isNaN(when)?when.toLocaleString("zh-TW",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+      li.innerHTML='<span class="rbpm"></span><span class="rname"></span><span class="rmeta"></span>';
+      li.children[0].textContent=(r.avg||"--")+" BPM";
+      li.children[1].textContent=r.name||"未命名";
+      li.children[2].textContent=[whenTxt,
+        (r.min&&r.max)?(r.min+"–"+r.max+" BPM"):"",
+        r.seconds?r.seconds+" 秒":"",
+        r.source||""].filter(Boolean).join("・");
+      els.records.appendChild(li);
+    });
+  }
+  function downloadCSV(){
+    var list=currentRecords();
+    if(!list.length){ showMsg("目前沒有紀錄可下載。","warn"); return; }
+    var rows=[["時間","姓名/座號","平均心率(BPM)","最低(BPM)","最高(BPM)","測量秒數","訊號品質","來源"]];
+    list.forEach(function(r){
+      rows.push([r.time||"",r.name||"",r.avg||"",r.min||"",r.max||"",r.seconds||"",r.quality||"",r.source||""]);
+    });
+    var csv="\ufeff"+rows.map(function(row){
+      return row.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(",");
+    }).join("\n");
+    var a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+    a.download="脈搏測量紀錄.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
+  }
+
+  /* ---------- mode switching ---------- */
+  function setMode(mode){
+    if(state.measuring) stopMeasure(true);
+    if(state.polling) setPolling(false);
+    state.mode=mode;
+    document.body.setAttribute("data-mode",mode);
+    els.modeMeasure.setAttribute("aria-pressed", mode==="measure"?"true":"false");
+    els.modeMonitor.setAttribute("aria-pressed", mode==="monitor"?"true":"false");
+    hideMsg();
+    if(mode==="monitor"){
+      state.remoteWave=[]; state.quality=0;
+      els.bpm.textContent="--"; els.avg.textContent="--";
+      els.min.textContent="--"; els.max.textContent="--";
+      els.time.textContent="0:00"; els.qtext.textContent="—";
+      els.torch.textContent="";
+      var bars=els.qbars.children;
+      for(var i=0;i<bars.length;i++) bars[i].className="";
+      els.whoName.textContent="等待手機數據";
+      els.whoSub.textContent="";
+      setStatus(apiUrl()?"按「開始接收即時數據」":"請先貼上試算表網址");
+      if(apiUrl()) setPolling(true);
+    } else {
+      els.whoName.textContent=els.name.value.trim()||"脈搏波形";
+      els.whoSub.textContent="";
+      setStatus("尚未開始");
+      resetSignal();
+    }
+    renderRecords();
+  }
+
+  /* ---------- events ---------- */
+  els.modeMeasure.addEventListener("click",function(){ setMode("measure"); });
+  els.modeMonitor.addEventListener("click",function(){ setMode("monitor"); });
+  els.start.addEventListener("click",function(){
+    if(state.measuring) stopMeasure(true); else startMeasure();
+  });
+  els.demo.addEventListener("click",function(){
+    if(state.measuring) stopMeasure(true);
+    state.demo=!state.demo;
+    els.demo.setAttribute("aria-pressed", state.demo?"true":"false");
+    els.demo.textContent=state.demo?"示範訊號：開":"示範訊號";
+    if(state.demo) showMsg("示範訊號已開啟：按「開始測量」會產生模擬脈搏，可測試波形與 Chromebook 同步。儲存時來源會標明「示範訊號」。","warn");
+    else hideMsg();
+  });
+  els.save.addEventListener("click",saveRecord);
+  els.poll.addEventListener("click",function(){ setPolling(!state.polling); });
+  els.refreshRec.addEventListener("click",function(){
+    if(!apiUrl()){ showMsg("請先貼上試算表網址。","warn"); return; }
+    fetchRecords(); showMsg("已向試算表更新紀錄清單。","ok");
+  });
+  els.csv.addEventListener("click",downloadCSV);
+  els.api.addEventListener("input",function(){
+    setConn(apiUrl()?"網址已填入，尚未測試":"尚未連接試算表");
+  });
+  els.test.addEventListener("click",function(){
+    if(!apiUrl()){ showMsg("請先貼上 Apps Script 網頁應用程式網址。還沒有的話，照下方「第一次設定」建立。","warn"); return; }
+    setConn("連接測試中…");
+    getFromSheet("ping").then(function(res){
+      if(res && res.ok){
+        setConn("已連接試算表","ok");
+        showMsg("連接成功！手機開始測量後，Chromebook 監看模式就會即時收到數據，儲存的紀錄會寫進試算表。","ok");
+        fetchRecords();
+      } else throw new Error("bad response");
+    }).catch(function(){
+      setConn("連接失敗","bad");
+      showMsg("連接失敗。請確認：網址結尾是 /exec、部署時「誰可以存取」選「任何人」、程式碼已正確貼上並重新部署。","bad");
+    });
+  });
+  els.copyCode.addEventListener("click",function(){
+    var code=els.gasCode.textContent;
+    function done(){ showMsg("Apps Script 程式碼已複製，貼到試算表的 Apps Script 編輯器即可。","ok"); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(code).then(done).catch(function(){ fallback(); });
+    } else fallback();
+    function fallback(){
+      var ta=document.createElement("textarea");
+      ta.value=code; document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); done(); }
+      catch(e){ showMsg("複製失敗，請長按程式碼區塊手動複製。","warn"); }
+      ta.remove();
+    }
+  });
+  els.name.addEventListener("input",function(){
+    if(state.mode==="measure" && !state.measuring)
+      els.whoName.textContent=els.name.value.trim()||"脈搏波形";
+  });
+  window.addEventListener("beforeunload",function(){
+    if(state.measuring) sendLive(true);
+  });
+
+  /* ---------- init from URL params (?mode=monitor&api=...&name=...) ---------- */
+  try{
+    var q=new URLSearchParams(location.search);
+    if(q.get("api")){ els.api.value=q.get("api"); setConn("網址已填入，尚未測試"); }
+    if(q.get("name")) els.name.value=q.get("name");
+    if(q.get("mode")==="monitor") setMode("monitor");
+  }catch(e){}
+  renderRecords();
+  updateReadout(0);
+})();
+</script>
+</body>
+</html>
