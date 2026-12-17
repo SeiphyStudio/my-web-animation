@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Firebase 連線測試｜心率量測</title>
+<style>
+  :root{ --bg:#0b0d12; --card:#151922; --line:#262c38; --text:#e6e9ef; --muted:#8b93a5;
+         --ok:#2fbf71; --warn:#e0a526; --err:#e5484d; --wait:#6b7280; }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+  body{min-height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+    padding:12px 16px;border-bottom:1px solid var(--line)}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  main{flex:1;padding:16px;max-width:1000px;width:100%;margin:0 auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:10px}
+  .hidden{display:none !important}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600}
+  button{font:inherit;font-size:15px;padding:10px 16px;border-radius:8px;border:1px solid #3a4252;
+    background:#222838;color:var(--text);cursor:pointer}
+  button.primary{background:#2563eb;border-color:#2563eb}
+  button.danger{background:#7f1d1d;border-color:#991b1b}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .bigbtn{width:100%;font-size:18px;padding:16px}
+  input[type=text]{font:inherit;font-size:18px;padding:9px 10px;border-radius:8px;border:1px solid #3a4252;
+    background:#0f121a;color:var(--text);width:100%;letter-spacing:2px;text-transform:uppercase}
+  .muted{color:var(--muted)}
+  .mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+    font-size:14px;font-weight:600;background:#1f2430;border:1px solid var(--line)}
+  .badge::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--wait)}
+  .badge.connected::before{background:var(--warn)}
+  .badge.sending::before{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .badge.error::before{background:var(--err)}
+  .reason{border-left:4px solid var(--warn);background:#221d10;padding:10px 12px;border-radius:6px;
+    margin-bottom:14px;font-size:14px;line-height:1.6;white-space:pre-line}
+  .reason.err{border-color:var(--err);background:#2a1214}
+  .reason.info{border-color:#3b82f6;background:#0f1a2e}
+  .home{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .home .card{display:flex;flex-direction:column;gap:10px}
+  .rx-top{display:grid;grid-template-columns:auto 1fr;gap:14px}
+  @media (max-width:700px){.rx-top{grid-template-columns:1fr}}
+  #qrCanvas{background:#fff;border-radius:6px;display:block;width:200px;height:200px;image-rendering:pixelated}
+  .code{font-size:40px;font-weight:700;letter-spacing:6px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:14px}
+  .stats div{background:#0f121a;border:1px solid var(--line);border-radius:6px;padding:8px}
+  .stats b{display:block;font-size:18px;font-variant-numeric:tabular-nums;margin-top:2px;word-break:break-all}
+  .stats b.small{font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Firebase 連線測試｜心率量測</h1>
+  <span id="badge" class="badge">未啟動</span>
+</header>
+
+<main>
+  <div id="reason" class="reason hidden"></div>
+
+  <!-- 首頁 -->
+  <section id="viewHome" class="home hidden">
+    <div class="card">
+      <h2>💻 Chromebook 接收</h2>
+      <div class="muted">產生配對碼與 QR Code，接收手機送來的測試訊號。</div>
+      <button class="primary" id="btnGoRx">開始接收</button>
+    </div>
+    <div class="card">
+      <h2>📱 手機傳送</h2>
+      <div class="muted">通常直接掃 QR Code。也可手動輸入 6 碼配對碼：</div>
+      <input type="text" id="homeCode" maxlength="6" autocomplete="off" autocapitalize="characters">
+      <button id="btnGoTx">連線</button>
+    </div>
+  </section>
+
+  <!-- Chromebook 接收端 -->
+  <section id="viewRx" class="hidden">
+    <div class="rx-top">
+      <div class="card"><h2>手機掃描</h2><canvas id="qrCanvas" width="200" height="200"></canvas></div>
+      <div class="card">
+        <h2>配對碼</h2>
+        <div id="rxCode" class="code mono">——</div>
+        <div class="muted" style="margin-top:8px;font-size:13px">關閉或重新整理此頁，配對碼與測試資料會自動刪除。</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>測試結果（只傳序號與時間，不含任何量測資料）</h2>
+      <div class="stats">
+        <div>Firebase 連線<b id="rxFb">—</b></div>
+        <div>手機<b id="rxPhone">尚未連線</b></div>
+        <div>已收筆數<b id="rxCount">0</b></div>
+        <div>序號缺漏（累計）<b id="rxLost">0</b></div>
+        <div>實際接收率（最近 10 秒）<b id="rxRate">—</b></div>
+        <div>延遲估計：手機→Chromebook（中位數）<b id="rxLat">—</b></div>
+        <div>延遲估計：最大值（最近 50 筆）<b id="rxLatMax">—</b></div>
+        <div>手機瀏覽器<b id="rxUA" class="small">—</b></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 手機傳送端 -->
+  <section id="viewTx" class="hidden">
+    <div class="card">
+      <div class="muted">配對碼</div>
+      <div id="txCode" class="code mono">——</div>
+    </div>
+    <div class="card">
+      <button class="primary bigbtn" id="btnStart" disabled>開始傳送（每秒 10 筆，持續 60 秒）</button>
+      <button class="danger bigbtn hidden" id="btnStop" style="margin-top:8px">停止</button>
+    </div>
+    <div class="card">
+      <div class="stats">
+        <div>Firebase 連線<b id="txFb">—</b></div>
+        <div>已送出筆數<b id="txSent">0</b></div>
+        <div>寫入確認往返時間（中位數）<b id="txAck">—</b></div>
+        <div>寫入失敗<b id="txFail">0</b></div>
+        <div>剩餘秒數<b id="txLeft">—</b></div>
+      </div>
+      <div class="muted" style="margin-top:10px;font-size:13px">請先關閉 Wi-Fi，用行動數據測試（模擬上課情況）。</div>
+    </div>
+  </section>
+</main>
+
+<footer>臺中二中 阿發老師 設計</footer>
+
+<!-- QR Code 套件：固定版本 + SRI -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
+        integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
+        crossorigin="anonymous"></script>
+
+<script type="module">
+/* ==================================================================
+   【0】Firebase 設定：把 Firebase 主控台「專案設定 › 一般 › 你的應用程式」
+       裡的 firebaseConfig 整段貼上，取代下面這段（含 databaseURL）
+   ================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "請貼上",
+  authDomain: "請貼上",
+  databaseURL: "請貼上",
+  projectId: "請貼上",
+  storageBucket: "請貼上",
+  messagingSenderId: "請貼上",
+  appId: "請貼上"
+};
+
+/* Firebase SDK 固定版本 13.5.0（Google 官方 CDN；ES 模組匯入無法加 SRI） */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import { getDatabase, ref, get, set, push, onValue, onChildAdded, onDisconnect, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+const CFG = { SEND_HZ: 10, SEND_SECONDS: 60, ROOT: 'hrtest' };
+const $ = id => document.getElementById(id);
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+
+const BADGE = { idle: '未啟動', waiting: '等待配對', connected: '已連線', sending: '傳送中', error: '錯誤' };
+function setBadge(s) { $('badge').className = 'badge ' + s; $('badge').textContent = BADGE[s]; }
+function setReason(t, level = 'warn') {
+  const r = $('reason');
+  if (!t) { r.classList.add('hidden'); return; }
+  r.className = 'reason' + (level === 'err' ? ' err' : level === 'info' ? ' info' : '');
+  r.textContent = t;
+}
+function show(id) { ['viewHome', 'viewRx', 'viewTx'].forEach(v => $(v).classList.toggle('hidden', v !== id)); }
+
+/* 【1】錯誤代碼 → 中文原因 */
+function fbErrorText(e) {
+  const code = (e && e.code) || '';
+  const map = {
+    'auth/operation-not-allowed': '尚未啟用「匿名」登入：Firebase 主控台 › Authentication › 登入方式 › 匿名 › 啟用。',
+    'auth/network-request-failed': '連不到 Firebase 登入伺服器：網路可能擋了 identitytoolkit.googleapis.com。',
+    'auth/api-key-not-valid': 'apiKey 不正確，請重新複製 firebaseConfig。',
+    'auth/invalid-api-key': 'apiKey 不正確，請重新複製 firebaseConfig。',
+    'PERMISSION_DENIED': '資料庫拒絕讀寫：請確認已貼上安全規則並按「發布」。'
+  };
+  const key = Object.keys(map).find(k => code.includes(k) || String(e && e.message).includes(k));
+  return (key ? map[key] : 'Firebase 錯誤') + `\n（${code || ''} ${e && e.message ? e.message : ''}）`;
+}
+
+/* 【2】啟動：檢查設定 → 初始化 → 匿名登入 → 監看與 Firebase 的連線 */
+let db = null, serverOffset = 0;
+async function boot() {
+  if (Object.values(FIREBASE_CONFIG).some(v => v === '請貼上')) {
+    setBadge('error');
+    setReason('尚未貼上 firebaseConfig：請用文字編輯器打開此檔，把【0】的設定換成你的 Firebase 專案設定。', 'err');
+    return false;
+  }
+  try {
+    const app = initializeApp(FIREBASE_CONFIG);
+    await signInAnonymously(getAuth(app));
+    db = getDatabase(app);
+  } catch (e) { setBadge('error'); setReason(fbErrorText(e), 'err'); return false; }
+
+  // .info/serverTimeOffset：本機時鐘與 Firebase 伺服器時鐘的差（ms），用來換算延遲
+  onValue(ref(db, '.info/serverTimeOffset'), s => { serverOffset = s.val() || 0; });
+  // .info/connected：是否真的連上資料庫（學校網路若擋，會一直是 false）
+  let everConnected = false;
+  onValue(ref(db, '.info/connected'), s => {
+    const ok = s.val() === true;
+    everConnected = everConnected || ok;
+    ['rxFb', 'txFb'].forEach(id => $(id).textContent = ok ? '✅ 已連上' : '❌ 未連上');
+  });
+  setTimeout(() => {
+    if (!everConnected) setReason('登入成功，但 8 秒內連不上即時資料庫：網路可能擋了 *.firebasedatabase.app。', 'err');
+  }, 8000);
+  return true;
+}
+const serverNow = () => Date.now() + serverOffset;
+
+/* ==================================================================
+   【3】Chromebook 接收端
+   ================================================================== */
+async function startRx() {
+  show('viewRx'); setBadge('waiting');
+  if (!(await boot())) return;
+
+  // 【3-1】產生 6 碼配對碼（去掉容易混淆的 0 O 1 I）
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => A[b % A.length]).join('');
+  const roomRef = ref(db, `${CFG.ROOT}/${code}`);
+  try {
+    await set(ref(db, `${CFG.ROOT}/${code}/rx`), { at: serverTimestamp() });
+    onDisconnect(roomRef).remove();            // 關閉頁面時由伺服器自動刪除整個房間
+  } catch (e) { setBadge('error'); setReason(fbErrorText(e), 'err'); return; }
+
+  const link = location.origin + location.pathname + '?room=' + code;
+  $('rxCode').textContent = code;
+  drawQR(link);
+  setReason('請用手機（關閉 Wi-Fi、使用行動數據）掃描 QR Code。', 'info');
+
+  // 【3-2】手機加入
+  onValue(ref(db, `${CFG.ROOT}/${code}/tx`), s => {
+    const v = s.val();
+    if (v) { $('rxPhone').textContent = '✅ 已加入'; $('rxUA').textContent = v.ua || '—'; setBadge('connected'); setReason(''); }
+  });
+
+  // 【3-3】逐筆接收：序號缺漏、接收率、延遲（皆換算成伺服器時鐘）
+  const R = { count: 0, lastSeq: null, lost: 0, arrivals: [], lats: [], lastAt: 0 };
+  onChildAdded(ref(db, `${CFG.ROOT}/${code}/msgs`), s => {
+    const m = s.val(); if (!m || typeof m.s !== 'number') return;
+    const now = serverNow();
+    R.count++;
+    if (R.lastSeq !== null && m.s > R.lastSeq + 1) R.lost += m.s - R.lastSeq - 1;
+    R.lastSeq = Math.max(R.lastSeq ?? -1, m.s);
+    R.arrivals.push(now); while (R.arrivals.length && R.arrivals[0] < now - 10000) R.arrivals.shift();
+    if (typeof m.tc === 'number') { R.lats.push(now - m.tc); if (R.lats.length > 50) R.lats.shift(); }
+    R.lastAt = performance.now();
+  });
+  setInterval(() => {
+    $('rxCount').textContent = R.count;
+    $('rxLost').textContent = R.lost;
+    const n = R.arrivals.length, span = n > 1 ? (R.arrivals[n - 1] - R.arrivals[0]) / 1000 : 0;
+    $('rxRate').textContent = span > 0 ? ((n - 1) / span).toFixed(1) + ' 筆/秒' : '—';
+    const md = median(R.lats);
+    $('rxLat').textContent = md === null ? '—' : Math.round(md) + ' ms';
+    $('rxLatMax').textContent = R.lats.length ? Math.round(Math.max(...R.lats)) + ' ms' : '—';
+    if (R.count && performance.now() - R.lastAt < 1500) setBadge('sending');
+    else if ($('rxPhone').textContent.includes('已加入')) setBadge('connected');
+  }, 500);
+}
+
+/* ==================================================================
+   【4】手機傳送端
+   ================================================================== */
+async function startTx(code) {
+  show('viewTx'); setBadge('waiting');
+  $('txCode').textContent = code;
+  if (!(await boot())) return;
+
+  // 【4-1】確認房間存在（接收端開著）
+  let rx;
+  try {
+    rx = (await get(ref(db, `${CFG.ROOT}/${code}/rx`))).val();
+    if (rx) await set(ref(db, `${CFG.ROOT}/${code}/tx`), { ua: navigator.userAgent, at: serverTimestamp() });
+  } catch (e) { setBadge('error'); setReason(fbErrorText(e), 'err'); return; }
+  if (!rx) { setBadge('error'); setReason('找不到這個配對碼：Chromebook 頁面可能已關閉或重新整理。請重新掃描。', 'err'); return; }
+
+  setBadge('connected'); setReason('');
+  $('btnStart').disabled = false;
+
+  let timer = null, seq = 0, fail = 0, endAt = 0;
+  const acks = [];
+  const msgsRef = ref(db, `${CFG.ROOT}/${code}/msgs`);
+
+  $('btnStart').onclick = () => {
+    seq = 0; fail = 0; acks.length = 0; endAt = performance.now() + CFG.SEND_SECONDS * 1000;
+    $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
+    setBadge('sending');
+    // 【4-2】每 100 ms 寫一筆：序號 s、送出時間 tc（伺服器時鐘）、伺服器收到時間 ts
+    timer = setInterval(() => {
+      if (performance.now() >= endAt) return stop();
+      const t0 = performance.now(), s = seq++;
+      push(msgsRef, { s, tc: serverNow(), ts: serverTimestamp() })
+        .then(() => { acks.push(performance.now() - t0); if (acks.length > 50) acks.shift(); })
+        .catch(e => { fail++; setReason(fbErrorText(e), 'err'); });
+    }, 1000 / CFG.SEND_HZ);
+  };
+  function stop() {
+    clearInterval(timer); timer = null;
+    $('btnStop').classList.add('hidden'); $('btnStart').classList.remove('hidden');
+    setBadge('connected');
+  }
+  $('btnStop').onclick = stop;
+
+  setInterval(() => {
+    $('txSent').textContent = seq;
+    $('txFail').textContent = fail;
+    const md = median(acks);
+    $('txAck').textContent = md === null ? '—' : Math.round(md) + ' ms';
+    $('txLeft').textContent = timer ? Math.max(0, Math.ceil((endAt - performance.now()) / 1000)) + ' 秒' : '—';
+  }, 500);
+}
+
+/* 【5】QR Code */
+function drawQR(text) {
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), cv = $('qrCanvas'), ctx = cv.getContext('2d');
+  const cell = Math.floor(cv.width / (n + 8)), off = Math.floor((cv.width - cell * n) / 2);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+}
+
+/* 【6】依網址決定模式 */
+const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+if (/^[A-Z0-9]{6}$/.test(room)) startTx(room);
+else {
+  show('viewHome'); setBadge('idle');
+  $('btnGoRx').onclick = startRx;
+  $('btnGoTx').onclick = () => {
+    const c = $('homeCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(c)) { setReason('請輸入 6 碼配對碼。'); return; }
+    history.replaceState(null, '', location.pathname + '?room=' + c);
+    startTx(c);
+  };
+}
+</script>
+</body>
+</html>
