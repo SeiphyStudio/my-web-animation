@@ -98,7 +98,7 @@
     <div class="card">
       <h2>📱 手機量測</h2>
       <div class="muted">通常直接掃電腦上的 QR Code 即可。也可以手動輸入配對碼：</div>
-      <input type="text" id="homePeerInput" placeholder="輸入電腦上顯示的配對碼" autocomplete="off" autocapitalize="off">
+      <input type="text" id="homePeerInput" placeholder="輸入 6 碼配對碼" maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:2px">
       <button id="btnGoSender">連線到電腦</button>
     </div>
   </section>
@@ -145,7 +145,7 @@
     <div class="card">
       <h2>測試項目</h2>
       <div class="stats">
-        <div>連線方式<b id="stConn">—</b></div>
+        <div>傳輸延遲（中位數，估計）<b id="stConn">—</b></div>
         <div>手機相機<b id="stCam">—</b></div>
         <div>解析度<b id="stRes">—</b></div>
         <div>時間戳來源<b id="stTs">—</b></div>
@@ -162,7 +162,7 @@
     <div class="card">
       <h2>連線</h2>
       <div class="row">
-        <input type="text" id="txPeerInput" style="flex:1;min-width:160px" autocomplete="off" autocapitalize="off">
+        <input type="text" id="txPeerInput" maxlength="6" style="flex:1;min-width:160px;text-transform:uppercase;letter-spacing:2px" autocomplete="off" autocapitalize="characters">
         <button id="btnReconnect">重新連線</button>
       </div>
     </div>
@@ -202,16 +202,42 @@
 
 <footer>教學用途，非醫療器材｜臺中二中 阿發老師 設計</footer>
 
-<!-- 外部套件：固定版本 + SRI 完整性雜湊 -->
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
-        integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR"
-        crossorigin="anonymous"></script>
+<!-- 外部套件：QR Code（固定版本 + SRI）；Firebase 在下方模組中以固定版本匯入 -->
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
         integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
         crossorigin="anonymous"></script>
 
 <script>
-'use strict';
+/* 備援提示：主程式是模組，若 Firebase 套件（www.gstatic.com）被網路擋住，主程式不會執行。
+   6 秒後三個畫面都還沒出現，就顯示原因，避免整頁空白。 */
+setTimeout(function () {
+  var ids = ['viewHome', 'viewReceiver', 'viewSender'];
+  var none = ids.every(function (id) { return document.getElementById(id).classList.contains('hidden'); });
+  if (none) {
+    var r = document.getElementById('reason');
+    r.className = 'reason err';
+    r.textContent = 'Firebase 套件載入失敗：網路可能擋了 www.gstatic.com，或連線太慢。請重新整理，或改用其他網路。';
+  }
+}, 6000);
+</script>
+<script type="module">
+/* Firebase SDK 固定版本 13.5.0（Google 官方 CDN；ES 模組匯入無法加 SRI） */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import { getDatabase, ref, get, set, push, onValue, onChildAdded, onDisconnect, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+/* Firebase 專案 heart-rate-lab 的設定（Realtime Database 在新加坡 asia-southeast1） */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD1cZYypODEHIaFDTRJH05UlmUE7VxSius",
+  authDomain: "heart-rate-lab.firebaseapp.com",
+  databaseURL: "https://heart-rate-lab-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "heart-rate-lab",
+  storageBucket: "heart-rate-lab.firebasestorage.app",
+  messagingSenderId: "183279862596",
+  appId: "1:183279862596:web:886b0ae9b8a1ec94654d11"
+};
+const FB_ROOT = 'hr';   // 正式資料路徑：hr/{6碼配對碼}/
 
 /* ==================================================================
    【0】設定
@@ -223,7 +249,7 @@ const PHONE_URL = '';
 
 const CFG = {
   WINDOW_MS: 10000,      // 接收端波形顯示最近 10 秒
-  BATCH_MS: 100,         // 手機每 100 ms 打包送出一次（每筆仍保留自己的時間與序號）
+  BATCH_MS: 100,         // 手機每 100 ms 打包送出一次（每筆仍保留自己的時間與序號；只在相機開啟時產生資料）
   STALE_MS: 1500,        // 超過 1.5 秒沒新資料 → 不算量測中
   NO_FRAME_TIMEOUT_MS: 3000,
   ROI: 0.5,              // 取畫面中央 50% × 50% 區域
@@ -258,40 +284,53 @@ function setReason(text, level = 'warn') {
   r.textContent = text;
 }
 
-function peerErrorText(err) {
+/** Firebase 錯誤代碼 → 中文原因 */
+function fbErrorText(e) {
+  const code = (e && e.code) || '', msg = (e && e.message) || '';
   const map = {
-    'browser-incompatible': '此瀏覽器不支援 WebRTC，無法建立點對點連線。',
-    'peer-unavailable': '找不到這個配對碼：接收端頁面可能已關閉或重新整理。請重新掃描 QR Code。',
-    'network': '無法連到 PeerJS 配對伺服器（0.peerjs.com）。請檢查網路，或校園網路是否阻擋。',
-    'server-error': 'PeerJS 配對伺服器回應錯誤，請稍後再試。',
-    'socket-error': '與配對伺服器的連線發生錯誤。',
-    'socket-closed': '與配對伺服器的連線被關閉。',
-    'unavailable-id': '配對碼衝突，請重新整理接收端頁面。',
-    'webrtc': 'WebRTC 連線失敗（網路可能阻擋點對點傳輸）。'
+    'auth/operation-not-allowed': 'Firebase 尚未啟用「匿名」登入。',
+    'auth/network-request-failed': '連不到 Firebase 登入伺服器：網路可能擋了 identitytoolkit.googleapis.com。',
+    'PERMISSION_DENIED': 'Firebase 拒絕讀寫：安全規則可能還沒更新（需要 hr 區段）。'
   };
-  return (map[err && err.type] || '連線錯誤') + `\n（代碼：${err && err.type}；${err && err.message}）`;
+  const key = Object.keys(map).find(k => code.includes(k) || msg.includes(k));
+  return (key ? map[key] : 'Firebase 錯誤') + `\n（${code} ${msg}）`;
 }
+
+/** 【0-1】Firebase 初始化與匿名登入（接收端與手機共用）；成功回傳 true */
+let db = null, serverOffset = 0, fbConnected = false;
+async function fbInit() {
+  try {
+    const app = initializeApp(FIREBASE_CONFIG);
+    await signInAnonymously(getAuth(app));
+    db = getDatabase(app);
+  } catch (e) { setBadge('error'); setReason(fbErrorText(e), 'err'); return false; }
+  onValue(ref(db, '.info/serverTimeOffset'), s => { serverOffset = s.val() || 0; });  // 本機與伺服器時鐘差
+  onValue(ref(db, '.info/connected'), s => { fbConnected = s.val() === true; });     // 是否連上資料庫
+  return true;
+}
+const serverNow = () => Date.now() + serverOffset;
 
 /* ==================================================================
    【1】啟動
    ================================================================== */
+const isRoom = c => /^[A-Z0-9]{6}$/.test(c);
 function boot() {
-  if (typeof Peer === 'undefined') {
+  if (typeof qrcode === 'undefined') {
     setBadge('error');
-    setReason('PeerJS 套件載入失敗：無法連到 cdn.jsdelivr.net，或檔案完整性（SRI）驗證不符。', 'err');
+    setReason('QR Code 套件載入失敗：無法連到 cdn.jsdelivr.net，或檔案完整性（SRI）驗證不符。', 'err');
     return;
   }
   if (IS_GAS) { startReceiver(); gasChecks(); return; }
 
-  const targetId = new URLSearchParams(location.search).get('peer');
-  if (targetId) startSender(targetId);
+  const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+  if (isRoom(room)) startSender(room);
   else { show('viewHome'); setBadge('idle'); }
 
   $('btnGoReceiver').onclick = startReceiver;
   $('btnGoSender').onclick = () => {
-    const id = $('homePeerInput').value.trim();
-    if (!id) { setReason('請先輸入配對碼。'); return; }
-    history.replaceState(null, '', location.pathname + '?peer=' + encodeURIComponent(id));
+    const id = $('homePeerInput').value.trim().toUpperCase();
+    if (!isRoom(id)) { setReason('請輸入 6 碼配對碼。'); return; }
+    history.replaceState(null, '', location.pathname + '?room=' + id);
     startSender(id);
   };
 }
@@ -300,62 +339,70 @@ function boot() {
    【2】接收端
    ================================================================== */
 const R = {
-  peer: null, conn: null,
+  code: null, phoneJoined: false,
+  lats: [],         // 最近 50 批的傳輸延遲（ms，伺服器時鐘換算）
   samples: [],      // {seq, t, r, g, b, f}
   beats: [],        // {t, ibi, inst, ok}
   bpm: null, info: {}, latestT: null, lastSeq: null, lost: 0, total: 0,
   lastRecvAt: 0, phoneState: null, phoneReason: '', dirty: true, connText: '—'
 };
 
-function startReceiver() {
+async function startReceiver() {
   show('viewReceiver');
   setBadge('waiting');
-  setReason('正在向 PeerJS 配對伺服器取得配對碼…', 'info');
+  setReason('正在連線到 Firebase…', 'info');
+  if (!(await fbInit())) return;
 
-  R.peer = new Peer({ debug: 1 });
+  // 【2-1】產生 6 碼配對碼（去掉容易混淆的 0 O 1 I），建立房間；本頁關閉時伺服器自動刪除整個房間
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => A[b % A.length]).join('');
+  R.code = code;
+  try {
+    await set(ref(db, `${FB_ROOT}/${code}/rx`), { at: serverTimestamp() });
+    onDisconnect(ref(db, `${FB_ROOT}/${code}`)).remove();
+  } catch (e) { setBadge('error'); setReason(fbErrorText(e), 'err'); return; }
 
-  // 【2-1】取得配對碼 → 組合手機頁連結並畫 QR Code
-  R.peer.on('open', id => {
-    const base = IS_GAS ? PHONE_URL : location.origin + location.pathname;
-    const link = base + '?peer=' + encodeURIComponent(id);
-    $('rxPeerId').textContent = id;
-    $('rxLink').textContent = link;
-    $('btnCopyLink').disabled = false;
-    $('btnCopyLink').onclick = () => navigator.clipboard.writeText(link)
-      .then(() => { $('btnCopyLink').textContent = '已複製'; setTimeout(() => $('btnCopyLink').textContent = '複製連結', 1200); })
-      .catch(() => setReason('無法寫入剪貼簿，請手動選取連結複製。'));
-    drawQR(link);
-    if (IS_GAS && !PHONE_URL) setReason('Index.html 的 PHONE_URL 尚未設定，QR Code 無法使用。', 'err');
-    else setReason('請用手機相機掃描 QR Code。', 'info');
+  const base = IS_GAS ? PHONE_URL : location.origin + location.pathname;
+  const link = base + '?room=' + code;
+  $('rxPeerId').textContent = code;
+  $('rxLink').textContent = link;
+  $('btnCopyLink').disabled = false;
+  $('btnCopyLink').onclick = () => navigator.clipboard.writeText(link)
+    .then(() => { $('btnCopyLink').textContent = '已複製'; setTimeout(() => $('btnCopyLink').textContent = '複製連結', 1200); })
+    .catch(() => setReason('無法寫入剪貼簿，請手動選取連結複製。'));
+  drawQR(link);
+  if (IS_GAS && !PHONE_URL) setReason('Index.html 的 PHONE_URL 尚未設定，QR Code 無法使用。', 'err');
+  else setReason('請用手機相機掃描 QR Code。', 'info');
+
+  // 【2-2】手機加入／離開：手機寫入 tx，手機關閉頁面時伺服器自動刪除 tx
+  onValue(ref(db, `${FB_ROOT}/${code}/tx`), snap => {
+    const joined = snap.exists();
+    if (joined && !R.phoneJoined) { resetReceiverData(); R.phoneState = 'connected'; setReason(''); }
+    if (!joined && R.phoneJoined) setReason('手機已中斷連線，等待重新配對（QR Code 仍有效）。');
+    R.phoneJoined = joined;
   });
 
-  // 【2-2】手機連進來：新連線取代舊連線
-  R.peer.on('connection', conn => {
-    if (R.conn && R.conn.open) R.conn.close();
-    R.conn = conn;
-    conn.on('open', () => { resetReceiverData(); R.phoneState = 'connected'; setReason(''); });
-    conn.on('data', handleReceiverMsg);
-    conn.on('close', () => { if (R.conn === conn) { R.conn = null; R.connText = '—'; setReason('手機已中斷連線，等待重新配對（QR Code 仍有效）。'); } });
-  });
-  R.peer.on('disconnected', () => { if (!R.peer.destroyed) R.peer.reconnect(); });
-  R.peer.on('error', err => setReason(peerErrorText(err), 'err'));
+  // 【2-3】逐則接收手機訊息（push 的順序即送出順序）
+  onChildAdded(ref(db, `${FB_ROOT}/${code}/msgs`), snap => handleReceiverMsg(snap.val()));
 
   setInterval(receiverTick, 250);
-  setInterval(updateConnType, 3000);
+  setInterval(updateLatency, 1000);
   requestAnimationFrame(receiverRender);
   window.addEventListener('resize', () => R.dirty = true);
 }
 
 function resetReceiverData() {
   R.samples = []; R.beats = []; R.bpm = null; R.latestT = null; R.lastSeq = null;
-  R.lost = 0; R.total = 0; R.lastRecvAt = 0; R.dirty = true;
+  R.lost = 0; R.total = 0; R.lastRecvAt = 0; R.lats = []; R.dirty = true;
 }
 
 /** 【2-3】訊息格式
  *  hello  {type, ua}
  *  info   {type, torch, ts, w, h, cam}                  相機狀態
  *  status {type, state, reason}
- *  batch  {type, s:[[seq,t,r,g,b,f],...], p:[[t,ibi,inst,ok],...], bpm}
+ *  batch  {type, s:[[seq,t,f],...], rgb:[r,g,b], p:[[t,ibi,inst,ok],...], bpm, tc}
+ *         rgb 是這一批最後一格的中央區域平均；tc 是送出時間（伺服器時鐘）
+ *  註：Firebase 不儲存 null，陣列中的 null 讀回時會變成缺項，numOrNull 會把它還原為 null
  */
 function handleReceiverMsg(msg) {
   if (!msg || typeof msg !== 'object') return;
@@ -367,15 +414,19 @@ function handleReceiverMsg(msg) {
     return;
   }
   if (msg.type === 'batch') {
-    for (const row of msg.s || []) {
-      const seq = numOrNull(row[0]); if (seq === null) continue;
+    const rows = Object.values(msg.s || {}), rgb = msg.rgb || {};
+    rows.forEach((row, k) => {
+      const seq = numOrNull(row[0]); if (seq === null) return;
       if (R.lastSeq !== null && seq > R.lastSeq + 1) R.lost += seq - R.lastSeq - 1;
       R.lastSeq = seq; R.total++;
-      const s = { seq, t: numOrNull(row[1]), r: numOrNull(row[2]), g: numOrNull(row[3]), b: numOrNull(row[4]), f: numOrNull(row[5]) };
+      const last = k === rows.length - 1;   // R/G/B 只附在這一批的最後一格
+      const s = { seq, t: numOrNull(row[1]), f: numOrNull(row[2]),
+                  r: last ? numOrNull(rgb[0]) : null, g: last ? numOrNull(rgb[1]) : null, b: last ? numOrNull(rgb[2]) : null };
       R.samples.push(s);
       if (s.t !== null && (R.latestT === null || s.t > R.latestT)) R.latestT = s.t;
-    }
-    for (const p of msg.p || []) R.beats.push({ t: p[0], ibi: numOrNull(p[1]), inst: numOrNull(p[2]), ok: !!p[3] });
+    });
+    for (const p of Object.values(msg.p || {})) R.beats.push({ t: p[0], ibi: numOrNull(p[1]), inst: numOrNull(p[2]), ok: !!p[3] });
+    if (typeof msg.tc === 'number') { R.lats.push(serverNow() - msg.tc); if (R.lats.length > 50) R.lats.shift(); }
     R.bpm = numOrNull(msg.bpm);
     if (R.latestT !== null) {
       const cut = R.latestT - CFG.WINDOW_MS - 1000;
@@ -389,7 +440,7 @@ function handleReceiverMsg(msg) {
 
 /** 【2-4】狀態：等待配對／已連線／量測中 */
 function receiverTick() {
-  const connected = R.conn && R.conn.open;
+  const connected = R.phoneJoined;
   const fresh = performance.now() - R.lastRecvAt < CFG.STALE_MS;
   if (!connected) { setBadge('waiting'); return; }
   if (fresh) { setBadge('sensing'); setReason(R.phoneReason ? '手機回報：' + R.phoneReason : ''); return; }
@@ -400,27 +451,11 @@ function receiverTick() {
   else setReason('手機已連線，等待手機按下「開啟相機與閃光燈」。', 'info');
 }
 
-/** 【2-5】連線方式：從 WebRTC 統計資料讀出實際使用的候選路徑
- *  host  = 同一區域網路直連；srflx/prflx = 經 NAT 打洞直連；relay = 經 TURN 中繼伺服器
- */
-async function updateConnType() {
-  const pc = R.conn && R.conn.open && R.conn.peerConnection;
-  if (!pc) { $('stConn').textContent = '—'; return; }
-  try {
-    const stats = await pc.getStats();
-    let pairId = null, pair = null;
-    stats.forEach(s => { if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId; });
-    stats.forEach(s => {
-      if (s.type !== 'candidate-pair') return;
-      if (pairId ? s.id === pairId : (s.nominated && s.state === 'succeeded')) pair = s;
-    });
-    if (!pair) { $('stConn').textContent = '判斷中…'; return; }
-    const lt = stats.get(pair.localCandidateId)?.candidateType, rt = stats.get(pair.remoteCandidateId)?.candidateType;
-    const rtt = numOrNull(pair.currentRoundTripTime);
-    let txt = (lt === 'relay' || rt === 'relay') ? '⚠️ 經 TURN 中繼' : (lt === 'host' && rt === 'host') ? '✅ 區域網路直連' : '✅ 經 NAT 直連';
-    txt += `（${lt}/${rt}${rtt === null ? '' : '，RTT ' + (rtt * 1000).toFixed(0) + ' ms'}）`;
-    $('stConn').textContent = txt;
-  } catch (e) { $('stConn').textContent = '無法讀取：' + e.message; }
+/** 【2-5】傳輸延遲：手機送出（伺服器時鐘）→ 接收端收到（伺服器時鐘）的中位數 */
+function updateLatency() {
+  const md = R.lats.length ? median(R.lats) : null;
+  $('stConn').textContent = !fbConnected ? '❌ 未連上 Firebase'
+    : md === null ? '—' : `${Math.round(md)} ms（最大 ${Math.round(Math.max(...R.lats))} ms）`;
 }
 
 /** 【2-6】畫面更新 */
@@ -531,7 +566,7 @@ function drawQR(text) {
    【4】手機量測端
    ================================================================== */
 const S = {
-  peer: null, conn: null, targetId: '',
+  targetId: '', joined: false,
   stream: null, track: null, running: false, useRVFC: false, tsField: null,
   seq: 0, lastT: null, frameCount: 0, dupCount: 0, noTsCount: 0,
   raw: [],          // {t, r}：最近 2 秒，算基線與平滑
@@ -559,8 +594,9 @@ function startSender(id) {
   $('btnStop').onclick = stopCamera;
   $('camSel').onchange = e => startCamera(e.target.value);
   $('btnReconnect').onclick = () => {
-    const nid = $('txPeerInput').value.trim(); if (!nid) return;
-    history.replaceState(null, '', location.pathname + '?peer=' + encodeURIComponent(nid));
+    const nid = $('txPeerInput').value.trim().toUpperCase();
+    if (!isRoom(nid)) { setReason('請輸入 6 碼配對碼。'); return; }
+    history.replaceState(null, '', location.pathname + '?room=' + nid);
     S.targetId = nid; connectToReceiver();
   };
   document.addEventListener('visibilitychange', () => {
@@ -582,25 +618,39 @@ function renderEnv() {
     `${ok('wakeLock' in navigator)} 螢幕常亮 API`;
 }
 
-/** 【4-1】連線到接收端（與加速度觀察器相同） */
-function connectToReceiver() {
-  if (S.peer) { try { S.peer.destroy(); } catch (_) {} }
-  S.conn = null;
-  setReason('正在連線到電腦…', 'info');
-  S.peer = new Peer({ debug: 1 });
-  S.peer.on('open', () => {
-    const conn = S.peer.connect(S.targetId, { reliable: true, serialization: 'json' });
-    conn.on('open', () => {
-      S.conn = conn;
-      conn.send({ type: 'hello', ua: navigator.userAgent });
-      conn.send(Object.assign({ type: 'info' }, S.info));
-      sendStatus(S.running ? 'sensing' : 'connected', '');
-      setReason('');
-    });
-    conn.on('close', () => { if (S.conn === conn) { S.conn = null; setReason('與電腦的連線已中斷，可按「重新連線」。'); } });
+/** 【4-1】連線到接收端：確認房間存在 → 寫入 tx（手機關閉頁面時由伺服器自動刪除） */
+async function connectToReceiver() {
+  S.joined = false;
+  setReason('正在連線到 Firebase…', 'info');
+  if (!db && !(await fbInit())) return;
+  const code = S.targetId, txRef = ref(db, `${FB_ROOT}/${code}/tx`);
+  try {
+    const rx = (await get(ref(db, `${FB_ROOT}/${code}/rx`))).val();
+    if (!rx) { setReason('找不到這個配對碼：Chromebook 頁面可能已關閉或重新整理。請重新掃描 QR Code。', 'err'); return; }
+    await set(txRef, { ua: navigator.userAgent, at: serverTimestamp() });
+    onDisconnect(txRef).remove();
+  } catch (e) { setReason(fbErrorText(e), 'err'); return; }
+
+  S.joined = true;
+  fbSend({ type: 'hello', ua: navigator.userAgent });
+  fbSend(Object.assign({ type: 'info' }, S.info));
+  sendStatus(S.running ? 'sensing' : 'connected', '');
+  setReason('');
+
+  // Chromebook 關閉頁面時整個房間會被刪除 → 手機停止傳送並提示
+  onValue(ref(db, `${FB_ROOT}/${code}/rx`), snap => {
+    if (!snap.exists() && S.targetId === code && S.joined) {
+      S.joined = false;
+      setReason('Chromebook 頁面已關閉或重新整理，請重新掃描新的 QR Code。', 'err');
+    }
   });
-  S.peer.on('disconnected', () => { if (!S.peer.destroyed) S.peer.reconnect(); });
-  S.peer.on('error', err => setReason(peerErrorText(err), 'err'));
+}
+
+/** 送出一則訊息（Firebase push 保留送出順序；暫時斷線時在本機排隊，恢復後補送）。未加入房間時回傳 false */
+function fbSend(msg) {
+  if (!S.joined || !db) return false;
+  push(ref(db, `${FB_ROOT}/${S.targetId}/msgs`), msg).catch(e => setReason(fbErrorText(e), 'err'));
+  return true;
 }
 
 /** 【4-2】開啟後鏡頭與閃光燈（deviceId 為 null 時用 facingMode 選後鏡頭） */
@@ -728,7 +778,7 @@ function onFrame(now, meta) {
 
     const seq = S.seq++;
     S.latest = { r, g, b, covered };
-    S.batch.push([seq, +t.toFixed(2), +r.toFixed(2), +g.toFixed(2), +b.toFixed(2), f === null ? null : +f.toFixed(4)]);
+    S.batch.push([seq, +t.toFixed(2), f === null ? null : +f.toFixed(4)]);   // 傳輸用：序號、時間、波形值
     S.view.push({ seq, t, f });
     while (S.view.length && S.view[0].t < t - 5000) S.view.shift();
 
@@ -799,7 +849,9 @@ function registerBeat(tp) {
 
 function flushBatch() {
   if (!S.batch.length && !S.beatBatch.length) return;
-  if (S.conn && S.conn.open) S.conn.send({ type: 'batch', s: S.batch, p: S.beatBatch, bpm: S.bpm === null ? null : +S.bpm.toFixed(1) });
+  const L = S.latest;   // 最後一格的 R/G/B 只附一次（診斷用），不必每格都送
+  fbSend({ type: 'batch', s: S.batch, p: S.beatBatch, bpm: S.bpm === null ? null : +S.bpm.toFixed(1),
+           rgb: L ? [+L.r.toFixed(1), +L.g.toFixed(1), +L.b.toFixed(1)] : null, tc: serverNow() });
   S.batch = []; S.beatBatch = [];
 }
 
@@ -815,8 +867,8 @@ function stopCamera() {
   sendStatus('stopped', '手機已停止量測');
 }
 function fail(msg) { setReason(msg, 'err'); sendStatus('error', msg); }
-function sendStatus(state, reason) { if (S.conn && S.conn.open) S.conn.send({ type: 'status', state, reason: reason || '' }); }
-function sendInfo() { if (S.conn && S.conn.open) S.conn.send(Object.assign({ type: 'info' }, S.info)); }
+function sendStatus(state, reason) { fbSend({ type: 'status', state, reason: reason || '' }); }
+function sendInfo() { fbSend(Object.assign({ type: 'info' }, S.info)); }
 
 async function requestWakeLock() {
   if (!('wakeLock' in navigator)) return;
@@ -824,7 +876,7 @@ async function requestWakeLock() {
 }
 
 function senderTick() {
-  const connected = S.conn && S.conn.open, fresh = performance.now() - S.lastFrameAt < CFG.STALE_MS;
+  const connected = S.joined && fbConnected, fresh = performance.now() - S.lastFrameAt < CFG.STALE_MS;
   setBadge(!connected ? 'waiting' : (S.running && fresh) ? 'sensing' : 'connected');
 }
 
